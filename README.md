@@ -22,6 +22,21 @@ pojawia się ⚠: warstwa jest orientacyjna. Więcej danych da import replayów 
 Każdą warstwę da się filtrować po spawnie i fazie bitwy (0–2 min, 2–6 min, 6+ min, auto wg zegara).
 Kliknięcie na mapie rysuje okręgi zasięgu działa i widzenia. Kratka A–K / 1–0 jest jak w grze.
 
+## Zasięgi z plików gry
+
+`extract` zapisuje do `data/vehicle_specs.json` parametry każdego pojazdu w konfiguracji top,
+czyli ostatniej wieży i najwyższego poziomem działa. Zapisywane są nazwa, poziom, zasięg widzenia
+(`circularVisionRadius`), zasięg działa i prędkość pocisku podstawowego.
+
+- **Pojazd** ustawia się sam po wykryciu bitwy. Można go też wpisać ręcznie w panelu, a wybór
+  jest zapamiętywany. Pojazd ustawia klasę i oba okręgi zasięgu.
+- **Zasięg działa** = `min(maxDistance, v²·sin(2θ)/g)`, gdzie θ to maks. podniesienie lufy (≤ 45°).
+  Dla czołgów wychodzi `maxDistance` (720 m), dla arty zasięg z balistyki, np. G.W. Panther 1299 m.
+- **Widzenie**: wartość bazowa plus wybrany bonus (załoga, optyka), ucięta do 445 m jak w grze.
+- **Arta**: po kliknięciu swojej pozycji cele poza zasięgiem działa są przygaszone.
+  Podpowiedź pod kursorem pokazuje odległość i przybliżony czas lotu pocisku, albo
+  „poza zasięgiem”. Czas lotu liczony jest na płaskim terenie, po niskim torze lotu.
+
 ## Wykrywanie bitwy na żywo
 
 Nie wymaga żadnych zebranych danych. Źródła, wszystkie to pliki, które gra sama zapisuje:
@@ -157,6 +172,8 @@ częstego typu pakietu i ustaw `position_packet` / `position_offset` w `config.t
   zakłada ~35 s od ekranu ładowania do startu.
 - Obrażenia widać tylko wtedy, gdy strzelec był w zasięgu nagrywającego. Ukryta wroga arta
   albo TD daleko w krzakach nie mają pozycji, więc ich strzały nie trafiają do warstwy.
+- Zasięgi dotyczą konfiguracji top i pocisku podstawowego. Różnice wysokości terenu nie są
+  uwzględniane: z góry arta strzela dalej, pod górę bliżej.
 - Import nie rozróżnia trybów bitwy: szturm i bitwa spotkaniowa mieszają się ze standardem.
 
 ## Struktura

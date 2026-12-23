@@ -31,7 +31,7 @@ aside {
 h1 { font-size: 18px; margin: 0 0 6px; }
 label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
 label.row { flex-direction: row; align-items: center; gap: 8px; color: var(--text); font-size: 14px; }
-select, input[type=number], button {
+select, input[type=number], input[list], button {
   background: var(--bg); color: var(--text); border: 1px solid var(--line);
   border-radius: 4px; padding: 6px 8px; font: inherit;
 }
@@ -56,3 +56,4 @@ legend { color: var(--muted); font-size: 12px; padding: 0 4px; }
   canvas { width: 100%; }
 }
 .updated { margin-top: 6px; font-size: 12px; padding: 6px 8px; border-radius: 4px; background: rgba(0,229,255,.12); color: #7fefff; }
+.vehinfo { font-size: 12px; color: var(--muted); margin-top: -4px; min-height: 1em; }

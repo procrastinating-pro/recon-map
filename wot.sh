@@ -85,7 +85,7 @@ game_version() {
 update_gamefiles() {
     local force="${1:-}" ver
     ver="$(game_version)"
-    if [[ -z "$force" && -f "$STAMP_VERSION" && "$(cat "$STAMP_VERSION")" == "$ver" && -f "$DATA/vehicle_classes.json" && -f "$DATA/vehicle_ids.json" ]]; then
+    if [[ -z "$force" && -f "$STAMP_VERSION" && "$(cat "$STAMP_VERSION")" == "$ver" && -f "$DATA/vehicle_classes.json" && -f "$DATA/vehicle_ids.json" && -f "$DATA/vehicle_specs.json" ]]; then
         ok "Dane z gry aktualne ($ver)"
         return 1
     fi

@@ -1,4 +1,5 @@
 import json
+import math
 
 import numpy as np
 import pytest
@@ -436,3 +437,39 @@ def test_server_reloads_after_external_build(tmp_path, replay_file, cfg):
     build([replay_file], cfg, source="import")   # np. ./wot.sh import w drugim terminalu
     assert up.poll_stamp() and calls == [1] and up.last["source"] == "import"
     assert not up.poll_stamp()
+
+
+def test_vehicle_spec_top_config():
+    from wotmap.gamefiles import _Names, _vehicle_spec, shell_range
+
+    def gun(name, value="shared", **kids):
+        return Node(name, value, [Node(k, v) if isinstance(v, str) else v for k, v in kids.items()])
+
+    def shots(speed, gravity, dist):
+        return Node("shots", children=[Node("_HE", children=[
+            Node("speed", speed), Node("gravity", gravity), Node("maxDistance", dist)])])
+
+    # arta: dwie wieże, ostatnia = top; w niej dwa działa, wybieramy wyższy poziom
+    veh = Node("root", children=[Node("turrets0", children=[
+        Node("Turret_1", children=[Node("circularVisionRadius", "250"), Node("guns", children=[gun("_stock")])]),
+        Node("Turret_2", children=[Node("circularVisionRadius", "275"), Node("guns", children=[
+            gun("_top", pitchLimits=Node("pitchLimits", children=[Node("minPitch", "0 -45 1 -45")])),
+            gun("_stock"),
+        ])]),
+    ])])
+    shared = Node("shared", children=[
+        gun("_stock", "", level="6", shots=shots("400", "150", "10000"), userString="#x:_stock"),
+        gun("_top", "", level="7", shots=shots("440", "149", "10000"),
+            pitchLimits=Node("pitchLimits", children=[Node("minPitch", "-30")])),
+    ])
+    names = _Names.__new__(_Names)
+    names.get = lambda ref, fallback: fallback
+    spec = _vehicle_spec(veh, shared, names)
+    # pitchLimits z pliku pojazdu (45°) nadpisują wspólne (30°)
+    assert spec["view"] == 275 and spec["elevation"] == 45 and spec["shell_speed"] == 440
+    assert spec["range"] == round(440 ** 2 / 149)
+
+    # czołg: balistyka daleko poza maxDistance → zasięg = maxDistance
+    assert shell_range(1000, 9.81, 720, 20) == 720
+    # mniejsze podniesienie lufy skraca zasięg arty
+    assert shell_range(440, 149, 10000, 30) == pytest.approx(440 ** 2 / 149 * math.sin(math.radians(60)))

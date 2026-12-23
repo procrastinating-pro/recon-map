@@ -4,6 +4,9 @@
 const ROWS = "ABCDEFGHJK";
 const COLS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"];
 const COUNTDOWN_S = 35; // od wykrycia temp.wotreplay do końca odliczania (w przybliżeniu)
+const VIEW_CAP = 445;   // gra nie pokazuje wrogów dalej niż 445 m, niezależnie od bonusów
+const SPG = 4;
+const TIERS = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("map");
@@ -18,6 +21,9 @@ const st = {
   marker: null,      // [x, z] w metrach
   lastLiveKey: null,
   dataVersion: null,
+  specs: {},         // "nacja:tag" -> parametry z plików gry
+  vehicle: null,     // wybrany pojazd (z bitwy albo ręcznie)
+  labels: new Map(), // etykieta z listy -> "nacja:tag"
 };
 
 // ---------- API ----------
@@ -32,6 +38,23 @@ async function init() {
   $("clsSel").innerHTML = st.meta.classes
     .map((c) => `<option value="${c.id}">${c.label}</option>`).join("");
   $("clsSel").value = "1";
+  try { st.specs = await api("/api/vehicles"); } catch { st.specs = {}; }
+  const entries = Object.entries(st.specs).filter(([, v]) => v.name)
+    .sort((a, b) => a[1].name.localeCompare(b[1].name, "pl"));
+  $("vehList").innerHTML = entries.map(([key, v]) => {
+    const label = vehicleLabel(key, v);
+    st.labels.set(label, key);
+    return `<option value="${esc(label)}"></option>`;
+  }).join("");
+  $("vehIn").addEventListener("change", () => {
+    const key = findVehicle($("vehIn").value);
+    if (key) { $("follow").checked = false; selectVehicle(key); }
+  });
+  $("viewBonus").value = localStorage.getItem("viewBonus") || "0.1";
+  $("viewBonus").addEventListener("change", () => {
+    localStorage.setItem("viewBonus", $("viewBonus").value);
+    applyRanges();
+  });
   $("mapSel").innerHTML = st.meta.maps.length
     ? st.meta.maps.map((m) =>
         `<option value="${m.name}">${esc(m.display)}${m.has_heatmap ? "" : " (brak danych)"}</option>`).join("")
@@ -52,6 +75,8 @@ async function init() {
   canvas.addEventListener("mousemove", onHover);
   canvas.addEventListener("mouseleave", () => ($("hover").style.display = "none"));
 
+  const saved = localStorage.getItem("vehicle");
+  if (saved && st.specs[saved]) selectVehicle(saved, false);
   await loadView();
   pollLive();
   setInterval(pollLive, 2000);
@@ -115,6 +140,7 @@ async function pollLive() {
   }
 
   if (L.status !== "battle" || !$("follow").checked) return;
+  if (L.vehicle && L.vehicle !== st.vehicle && st.specs[L.vehicle]) selectVehicle(L.vehicle, false);
   const key = `${L.map}|${L.team}|${L.vehicle_class}|${L.started}`;
   if (key === st.lastLiveKey) return;
   st.lastLiveKey = key;
@@ -126,6 +152,63 @@ async function pollLive() {
   if (L.vehicle_class !== null && L.vehicle_class !== undefined) $("clsSel").value = String(L.vehicle_class);
   st.marker = null;
   loadView();
+}
+
+// ---------- pojazd i zasięgi ----------
+function vehicleLabel(key, v) {
+  const cls = st.meta.classes[v.class];
+  return `${v.name} (${TIERS[v.level] || "?"}${cls ? " " + cls.short : ""})`;
+}
+
+function findVehicle(text) {
+  if (st.labels.has(text)) return st.labels.get(text);
+  const t = text.trim().toLowerCase();
+  if (!t) return null;
+  const hits = Object.entries(st.specs).filter(([, v]) => (v.name || "").toLowerCase() === t);
+  return hits.length === 1 ? hits[0][0] : null;
+}
+
+// Pojazd z bitwy albo z listy: ustawia klasę i okręgi zasięgu z parametrów gry.
+function selectVehicle(key, reload = true) {
+  const v = st.specs[key];
+  if (!v) return;
+  st.vehicle = key;
+  localStorage.setItem("vehicle", key);
+  $("vehIn").value = vehicleLabel(key, v);
+  const clsChanged = v.class !== null && v.class !== undefined && $("clsSel").value !== String(v.class);
+  if (clsChanged) $("clsSel").value = String(v.class);
+  applyRanges();
+  if (clsChanged && reload) loadView();
+}
+
+function viewRange(v) {
+  return v.view ? Math.min(VIEW_CAP, Math.round(v.view * (1 + +$("viewBonus").value))) : null;
+}
+
+function applyRanges() {
+  const v = st.vehicle && st.specs[st.vehicle];
+  if (!v) { $("vehInfo").textContent = ""; return; }
+  if (v.range) $("range").value = v.range;
+  const view = viewRange(v);
+  if (view) $("view").value = view;
+  const parts = [];
+  if (v.gun) parts.push(v.gun);
+  if (v.range) parts.push(`zasięg ${v.range} m`);
+  if (v.view) parts.push(`widzenie ${v.view} m bazowo${view !== v.view ? ` → ${view} m` : ""}`);
+  if (v.shell_speed) parts.push(`pocisk ${Math.round(v.shell_speed)} m/s`);
+  $("vehInfo").textContent = parts.join(" · ");
+  draw();
+}
+
+// Czas lotu pocisku na odległość d (płaski teren, niski tor jak w grze). null = poza zasięgiem.
+function flightTime(v, d) {
+  if (!v || !v.shell_speed) return null;
+  if (v.range && d > v.range) return null;
+  const g = v.gravity || 9.81, sp = v.shell_speed;
+  const s2 = (d * g) / (sp * sp);
+  if (s2 > 1) return null;
+  const theta = 0.5 * Math.asin(s2);
+  return d / (sp * Math.cos(theta));
 }
 
 // Serwer dołożył nowe bitwy do heatmap: odśwież listę map i bieżący widok.
@@ -241,7 +324,23 @@ function draw() {
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    for (const l of v.layers) if (st.enabled[l.id] && l.total) ctx.drawImage(layerCanvas(l), 0, 0, S, S);
+    const reach = reachCircle();
+    for (const l of v.layers) {
+      if (!st.enabled[l.id] || !l.total) continue;
+      const img = layerCanvas(l);
+      if (reach && (l.id === "targets" || l.id === "counter")) {
+        // arta: cele poza zasięgiem działa przygaszone, w zasięgu pełne
+        ctx.globalAlpha = 0.22;
+        ctx.drawImage(img, 0, 0, S, S);
+        ctx.globalAlpha = 1;
+        ctx.save();
+        ctx.beginPath(); ctx.arc(reach[0], reach[1], reach[2], 0, Math.PI * 2); ctx.clip();
+        ctx.drawImage(img, 0, 0, S, S);
+        ctx.restore();
+      } else {
+        ctx.drawImage(img, 0, 0, S, S);
+      }
+    }
     ctx.restore();
   }
 
@@ -250,6 +349,12 @@ function draw() {
     drawPoints();
     drawMarker();
   }
+}
+
+function reachCircle() {
+  if (!st.marker || $("clsSel").value !== String(SPG) || !(+$("range").value > 0)) return null;
+  const [px, py] = toPx(...st.marker);
+  return [px, py, metersToPx(+$("range").value)];
 }
 
 function drawGrid() {
@@ -337,7 +442,13 @@ function onHover(e) {
   }
   if (st.marker && v.bounds) {
     const [x, z] = toWorld(px, py);
-    parts.push(`${Math.round(Math.hypot(x - st.marker[0], z - st.marker[1]))} m`);
+    const d = Math.hypot(x - st.marker[0], z - st.marker[1]);
+    parts.push(`${Math.round(d)} m`);
+    const veh = st.vehicle && st.specs[st.vehicle];
+    if (veh && String(veh.class) === $("clsSel").value) {
+      const t = flightTime(veh, d);
+      parts.push(t === null ? "poza zasięgiem" : `lot ~${t.toFixed(1)} s`);
+    }
   }
   hover.textContent = parts.join(" · ");
   const br = canvas.parentElement.getBoundingClientRect();

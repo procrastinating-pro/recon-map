@@ -30,6 +30,7 @@ class App:
         self.classes = json.loads(cfg.classes_file.read_text()) if cfg.classes_file.exists() else {}
         self.names = json.loads(cfg.names_file.read_text()) if cfg.names_file.exists() else {}
         ids = json.loads(cfg.vehicle_ids_file.read_text()) if cfg.vehicle_ids_file.exists() else {}
+        self.specs = json.loads(cfg.specs_file.read_text()) if cfg.specs_file.exists() else {}
         self.updater = AutoUpdater(cfg, on_update=self._data_changed,
                                    log=lambda m: print(time.strftime("%H:%M:%S"), m, flush=True))
         self.watcher = LiveWatcher(cfg.game_dir, self.classes, self.names, {int(k): v for k, v in ids.items()},
@@ -131,6 +132,9 @@ def make_handler(app: App):
                     "phase_bounds": [app.cfg.phase_early, app.cfg.phase_mid],
                     "maps": app.maps(),
                 })
+            if p == "/api/vehicles":
+                # parametry z plików gry: zasięg widzenia, zasięg działa, prędkość pocisku
+                return self._json(app.specs)
             if p == "/api/map":
                 name = q.get("name", "")
                 try:

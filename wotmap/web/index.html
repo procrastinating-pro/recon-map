@@ -23,6 +23,9 @@
     <label class="row"><input type="checkbox" id="follow" checked> Podążaj za bitwą (auto)</label>
 
     <label>Mapa <select id="mapSel"></select></label>
+    <label>Pojazd <input id="vehIn" list="vehList" placeholder="wpisz nazwę, np. Tiger I" autocomplete="off"></label>
+    <datalist id="vehList"></datalist>
+    <div id="vehInfo" class="vehinfo"></div>
     <div class="grid2">
       <label>Twoja klasa <select id="clsSel"></select></label>
       <label>Twój spawn <select id="teamSel">
@@ -46,9 +49,18 @@
     <fieldset>
       <legend>Okręgi zasięgu (kliknij swoją pozycję)</legend>
       <div class="grid2">
-        <label>Działo [m] <input type="number" id="range" value="0" min="0" max="1600" step="10"></label>
+        <label>Działo [m] <input type="number" id="range" value="0" min="0" max="2000" step="10"></label>
         <label>Widzenie [m] <input type="number" id="view" value="445" min="0" max="600" step="5"></label>
       </div>
+      <label title="Załoga (np. 100% + Braterstwo), optyka/lornetka. Gra i tak ucina widzenie na 445 m.">
+        Bonus do widzenia
+        <select id="viewBonus">
+          <option value="0">bez bonusów</option>
+          <option value="0.1" selected>+10% (wyszkolona załoga)</option>
+          <option value="0.2">+20% (+ lornetka/optyka)</option>
+          <option value="0.3">+30% (maks.)</option>
+        </select>
+      </label>
       <button id="clearRange" type="button">Wyczyść</button>
     </fieldset>
 

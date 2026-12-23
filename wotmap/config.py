@@ -66,6 +66,10 @@ class Config:
         return self.data_dir / "vehicle_ids.json"
 
     @property
+    def specs_file(self) -> Path:
+        return self.data_dir / "vehicle_specs.json"
+
+    @property
     def names_file(self) -> Path:
         return self.data_dir / "map_names.json"
 
