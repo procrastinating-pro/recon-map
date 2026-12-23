@@ -1,0 +1,22 @@
+[project]
+name = "wotmap"
+version = "0.1.0"
+description = "Heatmapy pozycji World of Tanks dla każdej klasy czołgów, z wykrywaniem bieżącej mapy"
+requires-python = ">=3.11"
+dependencies = ["numpy>=1.24", "pillow>=10", "pycryptodomex>=3.18"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+wotmap = "wotmap.__main__:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["wotmap*"]
+
+[tool.setuptools.package-data]
+wotmap = ["web/*"]

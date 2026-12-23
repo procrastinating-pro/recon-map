@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WoT – mapa taktyczna</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <section class="board">
+    <canvas id="map" width="900" height="900" aria-label="Minimapa z heatmapami"></canvas>
+    <div id="hover" class="hover"></div>
+  </section>
+
+  <aside>
+    <header>
+      <h1>Mapa taktyczna</h1>
+      <div id="live" class="live off">Wykrywanie bitwy: …</div>
+      <div id="updated" class="updated" hidden></div>
+    </header>
+
+    <label class="row"><input type="checkbox" id="follow" checked> Podążaj za bitwą (auto)</label>
+
+    <label>Mapa <select id="mapSel"></select></label>
+    <div class="grid2">
+      <label>Twoja klasa <select id="clsSel"></select></label>
+      <label>Twój spawn <select id="teamSel">
+        <option value="1">Drużyna 1</option>
+        <option value="2">Drużyna 2</option>
+      </select></label>
+    </div>
+    <label>Faza bitwy <select id="phaseSel">
+      <option value="auto">Auto (wg zegara bitwy)</option>
+      <option value="early">Początek (0–2 min)</option>
+      <option value="mid">Środek (2–6 min)</option>
+      <option value="late">Koniec (6+ min)</option>
+      <option value="all">Cała bitwa</option>
+    </select></label>
+
+    <fieldset>
+      <legend>Warstwy</legend>
+      <div id="layers"></div>
+    </fieldset>
+
+    <fieldset>
+      <legend>Okręgi zasięgu (kliknij swoją pozycję)</legend>
+      <div class="grid2">
+        <label>Działo [m] <input type="number" id="range" value="0" min="0" max="1600" step="10"></label>
+        <label>Widzenie [m] <input type="number" id="view" value="445" min="0" max="600" step="5"></label>
+      </div>
+      <button id="clearRange" type="button">Wyczyść</button>
+    </fieldset>
+
+    <p id="info" class="info"></p>
+  </aside>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

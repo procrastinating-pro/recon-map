@@ -1,0 +1,19 @@
+# Skopiuj do config.toml i popraw ścieżki.
+
+# Katalog gry (ten z WorldOfTanks.exe). `python -m wotmap locate` pomoże go znaleźć.
+game_dir = "~/Games/world-of-tanks/drive_c/Games/World_of_Tanks_EU"
+
+# Skąd brać replaye do budowy heatmap (domyślnie <game_dir>/replays).
+replays_dirs = []
+
+data_dir = "data"
+port = 8765
+grid = 64
+
+# Fazy bitwy w sekundach od końca odliczania.
+phase_early = 120
+phase_mid = 360
+
+# Format pakietów replaya. Zmieniaj tylko, gdy `inspect` pokazuje 0 pozycji.
+position_packet = 0x0A
+position_offset = 8
