@@ -41,6 +41,8 @@ class App:
             self.names.update(json.loads(self.cfg.names_file.read_text()))
         App.grid.cache_clear()
 
+    last_client = 0.0  # kiedy strona ostatnio pytała o stan (wot.sh nie otwiera wtedy drugiej karty)
+
     def state(self) -> dict:
         s = self.watcher.state
         s["data_version"] = self.updater.version
@@ -82,7 +84,7 @@ class App:
             "layers": [],
         }
         if grid is not None:
-            view.update(compose(grid, me, team, phase))
+            view.update(compose(grid, me, team, phase, self.cfg.damage_share))
         return view
 
 
@@ -116,7 +118,12 @@ def make_handler(app: App):
             p = url.path
 
             if p == "/api/state":
+                if q.get("client") == "1":
+                    app.last_client = time.time()
                 return self._json(app.state())
+            if p == "/api/clients":
+                return self._json({"seconds_since_poll": round(time.time() - app.last_client, 1)
+                                   if app.last_client else None})
             if p == "/api/meta":
                 return self._json({
                     "classes": [{"id": i, "short": SHORT[i], "label": LABELS[i]} for i in range(len(CLASSES))],
@@ -150,8 +157,7 @@ def make_handler(app: App):
 def serve(cfg: Config, host: str = "127.0.0.1") -> None:
     app = App(cfg)
     app.watcher.start()
-    if cfg.live_replays_dir:
-        app.updater.start()
+    app.updater.start()  # auto-update po bitwie (gdy jest game_dir) + przeładowanie po imporcie
     httpd = ThreadingHTTPServer((host, cfg.port), make_handler(app))
     live = (f"{cfg.game_dir}/game.log + replays/temp.wotreplay" if cfg.game_dir
             else "wyłączone (ustaw game_dir w config.toml)")

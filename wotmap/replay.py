@@ -33,6 +33,11 @@ POSITION_OFFSET = 8      # offset (x, y, z) w payloadzie; vehicle_id na offsecie
 # 3f prędkość/błąd, 3f yaw/pitch/roll, u8 flaga. Sprawdzone na replayu z v.2.4.2.2.
 MAX_COORD = 2000.0       # sanity check: mapy WoT mają max ~1.5 km
 
+ENTITY_METHOD = 0x08     # wywołanie metody encji: u32 entity_id, u32 metoda, u32 długość, argumenty
+DAMAGE_METHOD = 4        # Vehicle.onHealthChanged w kliencie 2.4 (wywołane na trafionym pojeździe)
+# Argumenty (10 B): i16 nowe_hp, i16 stare_hp, u32 atakujący, u8 powód, u8 ...
+# Sprawdzone na 49 replayach z v.2.4.2.2: zgony i suma obrażeń zgadzają się z bitwą.
+
 
 class ReplayError(ValueError):
     pass
@@ -175,12 +180,58 @@ def iter_positions(replay: Replay, packet_type: int = POSITION_PACKET, offset: i
         if ptype != packet_type or len(payload) < need:
             continue
         (vid,) = struct.unpack_from("<I", payload, 0)
-        x, y, z = struct.unpack_from("<fff", payload, offset)
-        if not all(np.isfinite((x, y, z))) or abs(x) > MAX_COORD or abs(z) > MAX_COORD:
-            continue
-        if x == 0.0 and y == 0.0 and z == 0.0:  # pojazd jeszcze nie umieszczony na mapie
-            continue
-        yield clock, vid, x, y, z
+        pos = _position(payload, offset)
+        if pos:
+            yield clock, vid, *pos
+
+
+@dataclass
+class Hit:
+    clock: float
+    victim: int
+    attacker: int     # 0 = nieznany (np. upadek, mapa)
+    damage: int
+    new_health: int   # <= 0 oznacza zniszczenie
+
+
+@dataclass
+class Battle:
+    positions: list   # (czas, vehicle_id, x, z)
+    hits: list[Hit]
+
+
+def _position(payload: bytes, offset: int):
+    x, y, z = struct.unpack_from("<fff", payload, offset)
+    if not (np.isfinite(x) and np.isfinite(y) and np.isfinite(z)) or abs(x) > MAX_COORD or abs(z) > MAX_COORD:
+        return None
+    if x == 0.0 and y == 0.0 and z == 0.0:  # pojazd jeszcze nie umieszczony na mapie
+        return None
+    return x, y, z
+
+
+def read_battle(replay: Replay, packet_type: int = POSITION_PACKET, offset: int = POSITION_OFFSET,
+                damage_method: int = DAMAGE_METHOD) -> Battle:
+    """Jedno przejście po pakietach: pozycje pojazdów i trafienia (kto, kogo, ile HP)."""
+    known = replay.vehicles
+    need = offset + 12
+    positions, hits = [], []
+    for ptype, clock, payload in iter_packets(replay):
+        if ptype == packet_type:
+            if len(payload) < need:
+                continue
+            (vid,) = struct.unpack_from("<I", payload, 0)
+            pos = _position(payload, offset)
+            if pos and vid in known:
+                positions.append((clock, vid, pos[0], pos[2]))
+        elif ptype == ENTITY_METHOD and len(payload) == 22:
+            eid, method, size = struct.unpack_from("<III", payload)
+            if method != damage_method or size != 10 or eid not in known:
+                continue
+            new, old, attacker = struct.unpack_from("<hhI", payload, 12)
+            if new >= old or old <= 0 or (attacker and attacker not in known):
+                continue  # to nie wygląda na trafienie (inna wersja formatu?)
+            hits.append(Hit(clock, eid, attacker, old - max(new, 0), new))
+    return Battle(positions, hits)
 
 
 def live_start_position(path: Path, vehicle_id: int, max_bytes: int = 16 * 1024 * 1024):

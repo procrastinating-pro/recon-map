@@ -27,6 +27,9 @@ class Config:
     dead_weight: float = 0.25
     position_packet: int = 0x0A
     position_offset: int = 8
+    damage_method: int = 4
+    # udział zadanych obrażeń (0–1) w warstwie "dobre pozycje"; reszta to przeżywalność
+    damage_share: float = 0.5
 
     @property
     def live_replays_dir(self) -> Path | None:
@@ -39,6 +42,20 @@ class Config:
     @property
     def heatmaps_dir(self) -> Path:
         return self.data_dir / "heatmaps"
+
+    @property
+    def import_dir(self) -> Path:
+        """Replaye innych graczy dodane przez `import`."""
+        return self.data_dir / "replays_import"
+
+    @property
+    def archive_dir(self) -> Path:
+        """Kopie Twoich replayów (gra trzyma tylko ostatnią bitwę)."""
+        return self.data_dir / "replays_archive"
+
+    @property
+    def build_stamp(self) -> Path:
+        return self.data_dir / ".last_build"
 
     @property
     def classes_file(self) -> Path:

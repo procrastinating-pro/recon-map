@@ -9,6 +9,10 @@
 #   ./wot.sh status
 #   ./wot.sh update          zależności + kod (git pull) + dane z gry po patchu + heatmapy
 #   ./wot.sh update --force  wymusza ponowny extract i przebudowę
+#   ./wot.sh import <ścieżki> dodaje replaye innych graczy (pliki, foldery, .zip)
+#   ./wot.sh autostart on    serwer sam startuje z grą i wyłącza się po jej zamknięciu
+#   ./wot.sh autostart off   [--no-browser przy "on": bez otwierania karty]
+#   ./wot.sh autostart status
 #   ./wot.sh logs            podgląd logu serwera
 set -euo pipefail
 
@@ -19,6 +23,7 @@ VENV="$ROOT/.venv"
 PY="$VENV/bin/python"
 DATA="$ROOT/data"
 ARCHIVE="$DATA/replays_archive"
+IMPORTS="$DATA/replays_import"
 PIDFILE="$DATA/server.pid"
 LOGFILE="$DATA/server.log"
 STAMP_VERSION="$DATA/.game_version"
@@ -112,12 +117,16 @@ archive_replays() {
 
 build_heatmaps() {
     local force="${1:-}"
-    local sources=("$ARCHIVE")
+    local sources=("$ARCHIVE" "$IMPORTS")
     local extra
     while IFS= read -r extra; do
         [[ -n "$extra" ]] && sources+=("$extra")
     done < <(cfg "'\n'.join(str(p) for p in c.replays_dirs)")
 
+    if ! "$PY" -m wotmap build --check; then
+        info "Nowa wersja programu liczy więcej danych – pełna przebudowa heatmap"
+        force=1
+    fi
     if [[ -z "$force" && -f "$STAMP_BUILD" && "${NEW_REPLAYS:-0}" -eq 0 ]] \
        && [[ -z "$(find "${sources[@]}" -name '*.wotreplay' -newer "$STAMP_BUILD" -print -quit 2>/dev/null)" ]]; then
         ok "Heatmapy aktualne"
@@ -128,8 +137,7 @@ build_heatmaps() {
         return 1
     fi
     info "Buduję heatmapy"
-    "$PY" -m wotmap build "${sources[@]}"
-    touch "$STAMP_BUILD"
+    "$PY" -m wotmap build   # archiwum + importy + replays_dirs; zapisuje też $STAMP_BUILD
     return 0
 }
 
@@ -245,8 +253,130 @@ print("   stan:", {"battle": "w bitwie", "idle": "w garażu", "off": "wykrywanie
     fi
     echo "   gra:     $GAME_DIR ($(game_version))"
     echo "   dane:    $(cat "$STAMP_VERSION" 2>/dev/null || echo 'brak extract')"
-    echo "   replaye: $(find "$ARCHIVE" -name '*.wotreplay' 2>/dev/null | wc -l) w archiwum"
+    echo "   replaye: $(find "$ARCHIVE" -name '*.wotreplay' 2>/dev/null | wc -l) Twoich," \
+         "$(find "$IMPORTS" -name '*.wotreplay' 2>/dev/null | wc -l) zaimportowanych"
     echo "   mapy z heatmapą: $(find "$DATA/heatmaps" -name '*.npz' 2>/dev/null | wc -l)"
+    echo "   autostart z grą: $(autostart_state)"
+}
+
+# ---------- autostart razem z grą ----------
+# Usługa systemd użytkownika uruchamia `wot.sh watch`: co kilka sekund sprawdza, czy działa
+# klient gry (WorldOfTanks.exe pod Proton/Wine). Gra wystartowała → aktualizacja danych +
+# serwer (+ karta w przeglądarce, jeśli żadna nie jest otwarta). Gra zamknięta → serwer stop.
+# Działa niezależnie od tego, czy grę odpalasz ze Steama, launchera czy skrótu.
+
+UNIT="wot-map-helper.service"
+UNIT_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$UNIT"
+GAME_PROC='WorldOfTanks\.exe'
+WATCH_POLL=${WOT_WATCH_POLL:-5}          # co ile sekund sprawdzamy proces gry
+WATCH_GRACE=${WOT_WATCH_GRACE:-30}        # gra musi zniknąć na tyle sekund (restart klienta po patchu, zmiana konta)
+
+# Tylko proces, który SAM jest WorldOfTanks.exe (pierwszy lub drugi argument, gdy Wine
+# uruchamia go przez loader), a nie np. `grep WorldOfTanks.exe` w terminalu.
+game_running() {
+    local pid args
+    for pid in $(pgrep -f "$GAME_PROC" 2>/dev/null); do
+        args="$(tr '\0' '\n' < "/proc/$pid/cmdline" 2>/dev/null | head -n 2)" || continue
+        while IFS= read -r arg; do
+            [[ "${arg,,}" == *worldoftanks.exe ]] && return 0
+        done <<< "$args"
+    done
+    return 1
+}
+
+autostart_state() {
+    if [[ ! -f "$UNIT_FILE" ]]; then echo "wyłączony"; return; fi
+    if systemctl --user is-active --quiet "$UNIT"; then echo "włączony (czeka na grę)"; else echo "włączony, ale usługa nie działa – zobacz: journalctl --user -u $UNIT"; fi
+}
+
+autostart_on() {
+    command -v systemctl >/dev/null || die "brak systemd – autostart wymaga systemctl --user"
+    local browser=1
+    for arg in "$@"; do
+        case "$arg" in
+            --no-browser) browser="" ;;
+            *) die "nieznana opcja: $arg" ;;
+        esac
+    done
+    mkdir -p "$(dirname "$UNIT_FILE")"
+    cat > "$UNIT_FILE" <<UNIT_EOF
+[Unit]
+Description=WoT map helper – serwer startuje i kończy się razem z grą
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=$ROOT/wot.sh watch
+Environment=WOT_WATCH_BROWSER=$browser
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+UNIT_EOF
+    systemctl --user daemon-reload
+    systemctl --user enable --now "$UNIT" >/dev/null 2>&1 || systemctl --user enable --now "$UNIT"
+    systemctl --user restart "$UNIT"
+    ok "Autostart włączony: serwer wystartuje razem z grą i wyłączy się po jej zamknięciu"
+    [[ -z "$browser" ]] && ok "Bez otwierania przeglądarki (strona: http://127.0.0.1:$PORT)"
+    echo "   log: journalctl --user -u $UNIT -f"
+}
+
+autostart_off() {
+    if [[ -f "$UNIT_FILE" ]]; then
+        systemctl --user disable --now "$UNIT" >/dev/null 2>&1 || true
+        rm -f "$UNIT_FILE"
+        systemctl --user daemon-reload
+    fi
+    ok "Autostart wyłączony"
+}
+
+watch_game() {
+    local running="" gone_since=0 now
+    NO_BROWSER=1
+    stop_on_exit() {
+        if [[ -n "$running" ]]; then
+            info "Watcher kończy pracę – zatrzymuję serwer"
+            stop_server
+        fi
+        exit 0
+    }
+    trap stop_on_exit TERM INT
+    info "Czekam na grę (proces $GAME_PROC)"
+    while true; do
+        now=$(date +%s)
+        if game_running; then
+            gone_since=0
+            if [[ -z "$running" ]]; then
+                running=1
+                info "Gra wystartowała – uruchamiam serwer"
+                refresh_data || warn "aktualizacja danych nie powiodła się – startuję z tym, co jest"
+                if [[ -n "${DATA_CHANGED:-}" ]] && server_pid >/dev/null; then stop_server; fi
+                start_server || warn "serwer nie wystartował"
+                [[ -n "${WOT_WATCH_BROWSER:-}" ]] && open_browser_if_needed &
+            fi
+        elif [[ -n "$running" ]]; then
+            (( gone_since == 0 )) && gone_since=$now
+            if (( now - gone_since >= WATCH_GRACE )); then
+                info "Gra zamknięta – zatrzymuję serwer"
+                stop_server
+                running=""
+                gone_since=0
+            fi
+        fi
+        sleep "$WATCH_POLL" & wait $!
+    done
+}
+
+# Otwiera kartę tylko, gdy żadna strona nie odpytuje serwera (stara karta łączy się sama w ~2 s).
+open_browser_if_needed() {
+    sleep 6
+    local since
+    since="$(curl -fsS "http://127.0.0.1:$PORT/api/clients" 2>/dev/null \
+             | "$PY" -c 'import json,sys; v=json.load(sys.stdin)["seconds_since_poll"]; print("" if v is None else v)' || true)"
+    if [[ -z "$since" ]] || "$PY" -c "import sys; sys.exit(0 if float('$since') > 10 else 1)"; then
+        NO_BROWSER="" open_browser
+    fi
 }
 
 update_code() {
@@ -306,12 +436,35 @@ case "$cmd" in
         ensure_config
         status
         ;;
+    import)
+        (( $# > 0 )) || die "podaj pliki, foldery lub .zip z replayami: ./wot.sh import ~/Pobrane/replaye"
+        ensure_venv
+        ensure_config
+        update_gamefiles >/dev/null || true
+        "$PY" -m wotmap import "$@"
+        server_pid >/dev/null && ok "Działający serwer sam odświeża heatmapy po imporcie (bez restartu)"
+        ;;
+    autostart)
+        ensure_venv
+        ensure_config
+        case "${1:-status}" in
+            on) shift; autostart_on "$@" ;;
+            off) autostart_off ;;
+            status) echo "Autostart z grą: $(autostart_state)"; game_running && echo "Gra: działa" || echo "Gra: nie działa" ;;
+            *) die "użycie: ./wot.sh autostart on|off|status" ;;
+        esac
+        ;;
+    watch)
+        ensure_venv
+        ensure_config
+        watch_game
+        ;;
     logs)
         [[ -f "$LOGFILE" ]] || die "brak logu (serwer nie był uruchamiany w tle)"
         tail -n 50 -f "$LOGFILE"
         ;;
     -h|--help|help)
-        sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
         ;;
     *)
         die "nieznana komenda: $cmd (zobacz ./wot.sh help)"

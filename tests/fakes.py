@@ -72,3 +72,9 @@ def pack_xml(root: Node, typed: dict[str, object] | None = None) -> bytes:
 
     dictionary = b"".join(n.encode() + b"\0" for n in names) + b"\0"
     return struct.pack("<I", PACKED_MAGIC) + b"\0" + dictionary + enc_el(root)
+
+
+def damage_packet(clock: float, victim: int, attacker: int, old: int, new: int, method: int = 4):
+    # Vehicle.onHealthChanged z klienta 2.4: i16 nowe_hp, i16 stare_hp, u32 atakujący, u8 powód, u8
+    args = struct.pack("<hhIBB", new, old, attacker, 0, 0xFF)
+    return 0x08, clock, struct.pack("<III", victim, method, len(args)) + args

@@ -17,3 +17,7 @@ phase_mid = 360
 # Format pakietów replaya. Zmieniaj tylko, gdy `inspect` pokazuje 0 pozycji.
 position_packet = 0x0A
 position_offset = 8
+damage_method = 4      # Vehicle.onHealthChanged (trafienia)
+
+# Udział zadanych obrażeń (0–1) w warstwie "dobre pozycje"; reszta to przeżywalność.
+damage_share = 0.5

@@ -8,8 +8,16 @@ i wyświetlane w przeglądarce (drugi monitor / telefon). Aplikacja sama wykrywa
 
 | Twoja klasa | Warstwy |
 |---|---|
-| **SPG** | najczęstsze cele (wróg stoi w miejscu, ważone: HT/TD > MT > SPG > LT) · pozycje arty, która przeżywa · gdzie stoi wroga arta |
-| **LT / MT / HT / TD** | dobre pozycje dla Twojej klasy (ważone przeżyciem) · gdzie zwykle są wrogowie · linie wrogich TD · strefy ostrzału wrogiej arty |
+| **SPG** | najczęstsze cele (wróg stoi w miejscu, ważone: HT/TD > MT > SPG > LT) · pozycje arty, która przeżywa i zadaje obrażenia · gdzie stoi wroga arta · gdzie ginie arta |
+| **LT / MT / HT / TD** | dobre pozycje dla Twojej klasy (przeżywalność + zadane obrażenia) · gdzie zwykle są wrogowie · linie wrogich TD · strefy ostrzału wrogiej arty · gdzie najczęściej ginie Twoja klasa |
+
+**Dobre pozycje** to w połowie czas spędzony tam przez czołgi, które przeżyły, a w połowie
+obrażenia zadane z tego miejsca (proporcję ustawia `damage_share` w `config.toml`).
+Obrażenia i zniszczenia pochodzą z trafień zapisanych w replayu (`Vehicle.onHealthChanged`:
+kto, kogo, ile HP). Strzał liczy się w miejscu strzelca, zniszczenie w miejscu ofiary.
+
+Przy każdej warstwie jest **n**, czyli ile pojazdów danej klasy jest w danych. Przy n < 10
+pojawia się ⚠: warstwa jest orientacyjna. Więcej danych da import replayów innych graczy.
 
 Każdą warstwę da się filtrować po spawnie i fazie bitwy (0–2 min, 2–6 min, 6+ min, auto wg zegara).
 Kliknięcie na mapie rysuje okręgi zasięgu działa i widzenia. Kratka A–K / 1–0 jest jak w grze.
@@ -45,6 +53,8 @@ podpada pod zakazane mody.
 ./wot.sh update     # po patchu gry / co jakiś czas: zależności, kod, mapy, heatmapy
 ./wot.sh stop | restart | status | logs
 ./wot.sh start --lan   # podgląd z telefonu w sieci lokalnej
+./wot.sh import ~/Pobrane/replaye   # replaye innych graczy (pliki, foldery, .zip)
+./wot.sh autostart on  # serwer startuje razem z grą i wyłącza się po jej zamknięciu
 ```
 
 `./wot.sh` przy każdym starcie kopiuje nowe replaye z gry do `data/replays_archive/`
@@ -60,6 +70,44 @@ Restart nie jest potrzebny. Log: `./wot.sh logs`.
 
 `./wot.sh update` nadal przydaje się po patchu gry (nowe mapy i pojazdy) albo gdy chcesz przeliczyć
 wszystko od zera (`--force`).
+
+## Import replayów innych graczy
+
+Twoje bitwy to kilka replayów na mapę, a do wiarygodnych heatmap potrzeba ich dziesiątek.
+Pobierz replaye ręcznie (np. paczki z wotreplays) i dodaj je:
+
+```bash
+./wot.sh import ~/Pobrane/replaye           # folder (też podfoldery)
+./wot.sh import paczka.zip bitwa.wotreplay  # .zip i pojedyncze pliki
+```
+
+Każdy plik jest sprawdzany. Odrzucane są pliki uszkodzone, replaye z innym formatem pakietów
+(inna wersja gry) i małe bitwy (poniżej 10 pojazdów). Kopie lądują w `data/replays_import/`
+pod nazwą z sumy kontrolnej, więc ten sam replay nigdy nie liczy się dwa razy, także gdy jest
+już w archiwum Twoich bitew. Nowe bitwy są od razu dokładane do heatmap, a działający serwer
+sam to zauważa i odświeża stronę. Restart nie jest potrzebny.
+
+Import zbiera wszystko, co jest w pliku, także pozycje innych graczy z cudzych bitew.
+To ta sama wiedza co w poradnikach map. Nic nie dotyczy bitwy, którą właśnie grasz.
+
+## Autostart razem z grą
+
+```bash
+./wot.sh autostart on               # albo: on --no-browser
+./wot.sh autostart status | off
+journalctl --user -u wot-map-helper -f   # co robi
+```
+
+Instaluje usługę systemd użytkownika (`~/.config/systemd/user/wot-map-helper.service`),
+która co 5 s sprawdza, czy działa proces `WorldOfTanks.exe`, czyli klient pod Proton/Wine.
+Działa niezależnie od tego, czy grę uruchamiasz ze Steama, czy z launchera.
+
+- **Gra wystartowała**: aktualizacja danych (jak `./wot.sh start`), start serwera
+  i otwarcie strony w przeglądarce, ale tylko gdy żadna karta nie jest już otwarta.
+- **Gra zamknięta**: po 30 s bez procesu gry serwer jest zatrzymywany. Ten zapas obejmuje
+  restart klienta po patchu.
+
+Usługa startuje razem z sesją. Możesz ją wyłączyć przez `./wot.sh autostart off`.
 
 ## Instalacja
 
@@ -79,8 +127,8 @@ W grze: **Ustawienia → Ogólne → Nagrywanie replayów: „Wszystkie”** (pr
 
 ```bash
 .venv/bin/python -m wotmap extract          # mapy, minimapy, bazy, klasy pojazdów z plików gry
-.venv/bin/python -m wotmap build            # heatmapy z <game_dir>/replays (lub podaj katalogi)
-.venv/bin/python -m wotmap build ~/replaye_z_netu --append
+.venv/bin/python -m wotmap build            # od zera: archiwum + importy + replays_dirs
+.venv/bin/python -m wotmap import ~/replaye_z_netu
 .venv/bin/python -m wotmap serve            # http://127.0.0.1:8765
 .venv/bin/python -m wotmap serve --host 0.0.0.0   # podgląd z telefonu w LAN
 ```
@@ -107,7 +155,9 @@ częstego typu pakietu i ustaw `position_packet` / `position_offset` w `config.t
 - Jakość zależy od liczby bitew na mapę i spawn. Licznik jest w panelu; sensownie robi się od ~30.
 - Wczesna faza jest liczona od pierwszego ruchu pojazdu (koniec odliczania); auto-faza w UI
   zakłada ~35 s od ekranu ładowania do startu.
-- Po ręcznym `python -m wotmap build` zrestartuj `serve` (`./wot.sh` robi to sam).
+- Obrażenia widać tylko wtedy, gdy strzelec był w zasięgu nagrywającego. Ukryta wroga arta
+  albo TD daleko w krzakach nie mają pozycji, więc ich strzały nie trafiają do warstwy.
+- Import nie rozróżnia trybów bitwy: szturm i bitwa spotkaniowa mieszają się ze standardem.
 
 ## Struktura
 
@@ -117,6 +167,8 @@ wotmap/packed_xml.py  dekoder binarnego XML BigWorld
 wotmap/gamefiles.py   extract z res/packages/*.pkg
 wotmap/heatmap.py     agregacja: [rodzaj, drużyna, klasa, faza, wiersz, kolumna]
 wotmap/compose.py     warstwy zależne od klasy gracza
-wotmap/live.py        wykrywanie bitwy z temp.wotreplay
+wotmap/live.py        wykrywanie bitwy z game.log i temp.wotreplay
+wotmap/autoupdate.py  dokładanie bitw po powrocie do garażu, przeładowanie po imporcie
+wotmap/importer.py    import replayów innych graczy
 wotmap/server.py      HTTP (stdlib) + wotmap/web/ (frontend)
 ```

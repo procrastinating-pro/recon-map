@@ -3,16 +3,16 @@ import json
 import numpy as np
 import pytest
 
-from tests.fakes import pack_xml, position_packet, write_replay
+from tests.fakes import damage_packet, pack_xml, position_packet, write_replay
 from wotmap import packed_xml
 from wotmap.classes import HT, MT, SPG, TD, class_from_tags
 from wotmap.compose import compose, layer_specs
 from wotmap.config import Config
 from wotmap.gamefiles import parse_arena
-from wotmap.heatmap import MapGrid, add_replay, build, collect_tracks
+from wotmap.heatmap import DEATH, DMG, MapGrid, add_replay, build, collect, collect_tracks, format_ok
 from wotmap.live import LiveWatcher
 from wotmap.packed_xml import Node
-from wotmap.replay import ReplayError, iter_positions, read_header
+from wotmap.replay import ReplayError, iter_positions, read_battle, read_header
 
 VEHICLES = {
     "101": {"name": "me", "team": 1, "vehicleType": "ussr:R04_T-34"},
@@ -83,7 +83,7 @@ def test_heatmap_layers(replay_file, cfg):
     g = MapGrid("19_monastery", [-500, -500, 500, 500], 32)
     stats = add_replay(g, r, collect_tracks(r, cfg), CLASSES, cfg)
     assert stats["vehicles"] == 4 and stats["unknown_class"] == 0
-    occ, stat, good = g.data
+    occ, stat, good = g.data[:3]
     hr, hc = g.cell(200, 200)
     # wrogi HT stał cały czas → dużo "stoi w miejscu", ale zginął → mała waga "good"
     assert stat[1, HT, :, hr, hc].sum() > 200
@@ -352,3 +352,87 @@ def test_battle_end_callback(tmp_path):
     w.poll_once()
     w.poll_once()
     assert ended == [1]
+
+
+def battle_with_hits():
+    pk = make_battle_packets()
+    # wrogi TD (202) trafia MT (101) dwa razy, potem arta (102) niszczy wrogiego HT (201)
+    pk += [damage_packet(100.3, 101, 202, 1200, 900), damage_packet(110.3, 101, 202, 900, 600),
+           damage_packet(200.4, 201, 102, 500, -20),
+           damage_packet(150.0, 201, 999, 1500, 500),        # nieznany atakujący – pomijamy
+           damage_packet(151.0, 201, 102, 500, 700),          # leczenie/inna metoda – pomijamy
+           damage_packet(152.0, 201, 102, 1500, 500, method=5)]
+    return sorted(pk, key=lambda p: p[1])
+
+
+def test_damage_and_deaths(tmp_path, cfg):
+    path = write_replay(tmp_path / "h.wotreplay", HEADER, battle_with_hits())
+    r = read_header(path)
+    hits = read_battle(r).hits
+    assert [(h.victim, h.attacker, h.damage) for h in hits] == [(101, 202, 300), (101, 202, 300), (201, 102, 500)]
+    g = MapGrid("19_monastery", [-500, -500, 500, 500], 32)
+    tracks, hits = collect(r, cfg)
+    st = add_replay(g, r, tracks, CLASSES, cfg, hits)
+    assert st["hits"] == 3 and st["kills"] == 1
+    # obrażenia TD liczone w miejscu, gdzie TD stał (x=300, z=100 po ruszeniu)
+    tr, tc = g.cell(300, 100)
+    assert g.data[DMG, 1, TD, :, tr, tc].sum() == 600
+    ar, ac = g.cell(-400, -400)
+    assert g.data[DMG, 0, SPG, :, ar, ac].sum() == 500
+    hr, hc = g.cell(200, 200)
+    assert g.data[DEATH, 1, HT, :, hr, hc].sum() == 1 and g.data[DEATH].sum() == 1
+    assert g.counts[0, MT] == 1 and g.counts[1].sum() == 2
+
+    # zginął wg trafień (brak bloku wyników) → mała waga "good"
+    assert g.data[2, 1, HT].sum() == pytest.approx(g.data[0, 1, HT].sum() * cfg.dead_weight)
+
+    out = compose(g, SPG, 1, "all")
+    pos = next(l for l in out["layers"] if l["id"] == "positions")
+    assert pos["damage"] == 500 and pos["n"] == 1 and pos["low"]
+    deaths = next(l for l in compose(g, HT, 2, "all")["layers"] if l["id"] == "deaths")
+    assert deaths["unit"] == "count" and deaths["total"] == 1 and deaths["default"] is False
+
+
+def test_grid_old_format_loads(tmp_path):
+    g = MapGrid("m", [-1, -1, 1, 1], 4)
+    p = tmp_path / "old.npz"
+    np.savez_compressed(p, data=g.data[:3], bounds=np.array(g.bounds), battles=g.battles)
+    old = MapGrid.load("m", p)
+    assert old.data.shape == g.data.shape and old.counts.sum() == 0
+
+
+def test_import(tmp_path, cfg):
+    from wotmap.importer import import_replays
+    import zipfile
+
+    src = tmp_path / "pobrane"
+    src.mkdir()
+    big = dict(HEADER, vehicles={str(300 + i): {"name": f"p{i}", "team": 1 + i % 2,
+                                                "vehicleType": "ussr:R04_T-34"} for i in range(14)})
+    pk = [position_packet(t + 0.5, 300 + i, -300.0 + t + i, -300.0) for t in range(60) for i in range(14)]
+    good = write_replay(src / "a.wotreplay", big, pk)
+    with zipfile.ZipFile(src / "paczka.zip", "w") as z:
+        z.write(good, "inna_nazwa.wotreplay")                  # ten sam replay w zipie = duplikat
+    write_replay(src / "maly.wotreplay", HEADER, make_battle_packets())    # 4 pojazdy = odrzucony
+    (src / "zepsuty.wotreplay").write_bytes(b"xx")
+
+    msgs = []
+    res = import_replays([src], cfg, log=msgs.append)
+    assert (res["new"], res["duplicates"], res["rejected"]) == (1, 1, 2)
+    assert len(list(cfg.import_dir.glob("*.wotreplay"))) == 1
+    assert format_ok(cfg)   # pierwsza budowa = pełna, z aktualnym formatem
+    assert MapGrid.load("19_monastery", cfg.heatmaps_dir / "19_monastery.npz").counts[:, MT].sum() == 14
+    assert json.loads(cfg.build_stamp.read_text())["source"] == "import"
+
+    res = import_replays([src / "a.wotreplay"], cfg, log=msgs.append)  # drugi raz: nic nowego
+    assert res["new"] == 0 and res["duplicates"] == 1
+
+
+def test_server_reloads_after_external_build(tmp_path, replay_file, cfg):
+    from wotmap.autoupdate import AutoUpdater
+    calls = []
+    up = AutoUpdater(cfg, on_update=lambda: calls.append(1), log=lambda m: None)
+    assert not up.poll_stamp()
+    build([replay_file], cfg, source="import")   # np. ./wot.sh import w drugim terminalu
+    assert up.poll_stamp() and calls == [1] and up.last["source"] == "import"
+    assert not up.poll_stamp()

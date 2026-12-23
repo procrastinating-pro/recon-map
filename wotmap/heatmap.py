@@ -1,10 +1,12 @@
 """Budowanie heatmap z replayów.
 
 Dla każdej mapy trzymamy tablicę:
-  data[kind, team, class, phase, row, col]  (sekundy spędzone w komórce)
-  kind:  0 = obecność, 1 = stoi w miejscu, 2 = obecność ważona przeżyciem
+  data[kind, team, class, phase, row, col]
+  kind:  0 = obecność [s], 1 = stoi w miejscu [s], 2 = obecność ważona przeżyciem [s],
+         3 = obrażenia zadane z tej komórki [HP], 4 = zniszczenia w tej komórce [szt.]
   team:  0 = drużyna 1 (spawn 1), 1 = drużyna 2
   row 0 = północ (góra minimapy)
+oraz counts[team, class] = ile pojazdów danej klasy jest w danych (wiarygodność).
 
 Uwaga: wrogów widać w replayu tylko, gdy byli wykryci, więc dane o wrogach
 pokazują "gdzie zwykle się ich wykrywa". Dla celów arty to właściwie to samo.
@@ -12,23 +14,31 @@ pokazują "gdzie zwykle się ich wykrywa". Dla celów arty to właściwie to sam
 
 from __future__ import annotations
 
+import fcntl
 import json
 import math
 import os
+import time
 from bisect import bisect_left
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from pathlib import Path
 
 import numpy as np
 
 from .classes import CLASSES
 from .config import Config
-from .replay import Replay, ReplayError, iter_positions, read_header
+from .replay import Hit, Replay, ReplayError, read_battle, read_header
 
+FORMAT = 2          # zmiana układu danych = pełna przebudowa (wot.sh robi to sam)
 PHASES = ("early", "mid", "late")
-KINDS = ("occ", "stat", "good")
+KINDS = ("occ", "stat", "good", "dmg", "death")
+OCC, STAT, GOOD, DMG, DEATH = range(len(KINDS))
 MAX_GAP = 2.0       # maks. sekundy przypisane jednej próbce (wróg znika z widoku)
 START_MOVE = 5.0    # ruch (m), który uznajemy za koniec odliczania
+HIT_POS_S = 3       # pozycja strzelca/ofiary: najbliższa próbka w tym oknie [s]
+PARALLEL_MIN = 12   # od tylu replayów czytamy je równolegle
 
 
 class MapGrid:
@@ -38,6 +48,7 @@ class MapGrid:
         self.grid = grid
         self.data = np.zeros((len(KINDS), 2, len(CLASSES), len(PHASES), grid, grid), np.float32)
         self.battles = np.zeros(2, np.int32)  # ile replayów nagrano z każdego spawnu
+        self.counts = np.zeros((2, len(CLASSES)), np.int32)  # ile pojazdów każdej klasy w danych
 
     def cell(self, x: float, z: float) -> tuple[int, int] | None:
         min_x, min_z, max_x, max_z = self.bounds
@@ -51,16 +62,54 @@ class MapGrid:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
         with tmp.open("wb") as f:  # zapis atomowy: serwer może właśnie czytać ten plik
-            np.savez_compressed(f, data=self.data, bounds=np.array(self.bounds), battles=self.battles)
+            np.savez_compressed(f, data=self.data, bounds=np.array(self.bounds), battles=self.battles,
+                                counts=self.counts, format=np.array(FORMAT))
         os.replace(tmp, path)
 
     @classmethod
     def load(cls, name: str, path: Path) -> "MapGrid":
         with np.load(path) as f:
             g = cls(name, f["bounds"].tolist(), f["data"].shape[-1])
-            g.data = f["data"]
+            data = f["data"]
+            g.data[: data.shape[0]] = data  # starszy format: brakujące rodzaje zostają puste
             g.battles = f["battles"]
+            if "counts" in f:
+                g.counts = f["counts"]
         return g
+
+
+def format_ok(cfg: Config) -> bool:
+    """Czy heatmapy na dysku mają aktualny układ (inaczej trzeba pełnej przebudowy)."""
+    marker = cfg.heatmaps_dir / ".format"
+    return marker.exists() and marker.read_text().strip() == str(FORMAT)
+
+
+def replay_sources(cfg: Config) -> list[Path]:
+    """Katalogi z replayami do pełnej przebudowy: Twoje archiwum, importy, replays_dirs."""
+    return [cfg.archive_dir, cfg.import_dir, *cfg.replays_dirs]
+
+
+def all_replays(cfg: Config, sources: list[Path] | None = None) -> list[Path]:
+    files: set[Path] = set()
+    for src in replay_sources(cfg) if sources is None else sources:
+        src = src.expanduser()
+        if src.is_file():
+            files.add(src)
+        elif src.is_dir():
+            files |= {f for f in src.rglob("*.wotreplay") if f.name != "temp.wotreplay"}
+    return sorted(files)
+
+
+@contextmanager
+def build_lock(cfg: Config):
+    """Serwer (auto-update) i `import`/`build` z terminala nie mogą pisać naraz."""
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    with (cfg.data_dir / ".build.lock").open("w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def _phase(t: float, cfg: Config) -> int:
@@ -73,14 +122,27 @@ def _fallback_bounds(tracks) -> list[float]:
     return [-half, -half, half, half]
 
 
-def collect_tracks(replay: Replay, cfg: Config) -> dict[int, dict[int, tuple[float, float]]]:
-    """vehicle_id -> {sekunda: (x, z)}"""
+def collect(replay: Replay, cfg: Config) -> tuple[dict, list[Hit]]:
+    """(vehicle_id -> {sekunda: (x, z)}, lista trafień)"""
+    battle = read_battle(replay, cfg.position_packet, cfg.position_offset, cfg.damage_method)
     tracks: dict[int, dict[int, tuple[float, float]]] = defaultdict(dict)
-    known = replay.vehicles
-    for clock, vid, x, _y, z in iter_positions(replay, cfg.position_packet, cfg.position_offset):
-        if vid in known:
-            tracks[vid][int(clock)] = (x, z)
-    return tracks
+    for clock, vid, x, z in battle.positions:
+        tracks[vid][int(clock)] = (x, z)
+    return dict(tracks), battle.hits
+
+
+def collect_tracks(replay: Replay, cfg: Config) -> dict[int, dict[int, tuple[float, float]]]:
+    return collect(replay, cfg)[0]
+
+
+def _position_at(track: dict, clock: float):
+    """Pozycja pojazdu najbliższa chwili `clock` (±HIT_POS_S), albo None."""
+    s = int(clock)
+    for d in range(HIT_POS_S + 1):
+        for t in ((s - d, s + d) if d else (s,)):
+            if t in track:
+                return track[t]
+    return None
 
 
 def battle_start(tracks) -> float:
@@ -99,28 +161,37 @@ def battle_start(tracks) -> float:
     return 0.0 if best is math.inf else float(best)
 
 
-def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], cfg: Config) -> dict:
-    stats = {"vehicles": 0, "unknown_class": 0, "samples": 0}
+def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], cfg: Config,
+               hits: list[Hit] = ()) -> dict:
+    stats = {"vehicles": 0, "unknown_class": 0, "samples": 0, "hits": 0, "kills": 0}
     if not tracks:
         return stats
     t0 = battle_start(tracks)
     last = max(max(tr) for tr in tracks.values() if tr)
     alive = replay.alive_at_end()
     vehicles = replay.vehicles
+    killed = {h.victim for h in hits if h.new_health <= 0}
 
-    for vid, tr in tracks.items():
-        info = vehicles[vid]
+    def team_cls(vid):
+        info = vehicles.get(vid) or {}
         cls = classes.get(info.get("vehicleType", ""))
         team = info.get("team", 0) - 1
-        if cls is None or team not in (0, 1):
+        return (team, cls) if cls is not None and team in (0, 1) else (None, None)
+
+    for vid, tr in tracks.items():
+        team, cls = team_cls(vid)
+        if cls is None:
             stats["unknown_class"] += 1
             continue
         stats["vehicles"] += 1
+        grid.counts[team, cls] += 1
         secs = sorted(tr)
         pts = [tr[s] for s in secs]
         survived = alive.get(vid) if alive else None
         if survived is None:
             survived = secs[-1] >= last - 10
+        if vid in killed:
+            survived = False
         w_good = 1.0 if survived else cfg.dead_weight
 
         for i, s in enumerate(secs):
@@ -144,32 +215,80 @@ def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], c
             grid.data[2, team, cls, ph, r, c] += dt * w_good
             stats["samples"] += 1
 
+    # trafienia: obrażenia liczą się w miejscu strzelca, zniszczenie w miejscu ofiary
+    for h in hits:
+        if h.clock < t0:
+            continue
+        ph = _phase(h.clock - t0, cfg)
+        team, cls = team_cls(h.attacker)
+        pos = _position_at(tracks.get(h.attacker, {}), h.clock) if cls is not None else None
+        cell = grid.cell(*pos) if pos else None
+        if cell:
+            grid.data[DMG, team, cls, ph, cell[0], cell[1]] += h.damage
+            stats["hits"] += 1
+        if h.new_health <= 0:
+            team, cls = team_cls(h.victim)
+            pos = _position_at(tracks.get(h.victim, {}), h.clock) if cls is not None else None
+            cell = grid.cell(*pos) if pos else None
+            if cell:
+                grid.data[DEATH, team, cls, ph, cell[0], cell[1]] += 1
+                stats["kills"] += 1
+
     team = replay.player_team
     if team in (1, 2):
         grid.battles[team - 1] += 1
     return stats
 
 
-def build(replay_files: list[Path], cfg: Config, append: bool = False, log=print) -> None:
+def _parse(path: Path, cfg: Config):
+    """Czyta jeden replay (też w osobnym procesie). Zwraca (replay, tracks, hits) albo błąd."""
+    try:
+        replay = read_header(path)
+        if not replay.map_name:
+            raise ReplayError("brak nazwy mapy")
+        tracks, hits = collect(replay, cfg)
+        return replay, tracks, hits
+    except ReplayError as exc:
+        return str(exc)
+    except Exception as exc:  # uszkodzony plik nie może przerwać przebudowy
+        return f"{type(exc).__name__}: {exc}"
+
+
+def _parsed(files: list[Path], cfg: Config):
+    if len(files) < PARALLEL_MIN:
+        for f in files:
+            yield f, _parse(f, cfg)
+        return
+    workers = max(1, min(8, (os.cpu_count() or 2) - 1))
+    with ProcessPoolExecutor(workers) as pool:
+        yield from zip(files, pool.map(_parse, files, [cfg] * len(files), chunksize=4))
+
+
+def build(replay_files: list[Path], cfg: Config, append: bool = False, log=print, source: str = "") -> dict:
     """Domyślnie liczy od zera. append=True dokłada do istniejących heatmap
-    (nie podawaj wtedy tych samych replayów drugi raz)."""
+    (nie podawaj wtedy tych samych replayów drugi raz). Zwraca podsumowanie."""
     if not cfg.classes_file.exists():
         raise FileNotFoundError("brak data/vehicle_classes.json – najpierw uruchom `extract`")
+    with build_lock(cfg):
+        return _build(replay_files, cfg, append, log, source)
+
+
+def _build(replay_files, cfg, append, log, source) -> dict:
     classes = json.loads(cfg.classes_file.read_text())
     names = json.loads(cfg.names_file.read_text()) if cfg.names_file.exists() else {}
     grids: dict[str, MapGrid] = {}
-    used = skipped = no_pos = 0
+    used = skipped = no_pos = hits = 0
+    maps_used: list[str] = []
+    started = time.time()
 
-    for path in replay_files:
-        try:
-            replay = read_header(path)
-            if not replay.map_name:
-                raise ReplayError("brak nazwy mapy")
-            tracks = collect_tracks(replay, cfg)
-        except ReplayError as exc:
+    for n, (path, res) in enumerate(_parsed(list(replay_files), cfg), 1):
+        if n % 200 == 0:
+            log(f"  {n}/{len(replay_files)}…")
+        if isinstance(res, str):
             skipped += 1
-            log(f"  pomijam {path.name}: {exc}")
+            log(f"  pomijam {path.name}: {res}")
             continue
+        replay, tracks, battle_hits = res
         if not tracks:
             no_pos += 1
             continue
@@ -187,15 +306,34 @@ def build(replay_files: list[Path], cfg: Config, append: bool = False, log=print
                     bounds = _fallback_bounds(tracks)
                     log(f"  UWAGA: brak meta dla {name}, granice zgadnięte: {bounds}")
                 grids[name] = MapGrid(name, bounds, cfg.grid)
-        add_replay(grids[name], replay, tracks, classes, cfg)
+        st = add_replay(grids[name], replay, tracks, classes, cfg, battle_hits)
+        hits += st["hits"]
         used += 1
+        maps_used.append(names.get(name, name))
 
+    cfg.heatmaps_dir.mkdir(parents=True, exist_ok=True)
     for name, grid in grids.items():
         grid.save(cfg.heatmaps_dir / f"{name}.npz")
+    if not append:
+        # pełna przebudowa: usuń heatmapy map, których nie ma już w danych
+        for old in cfg.heatmaps_dir.glob("*.npz"):
+            if old.stem not in grids:
+                old.unlink()
+        (cfg.heatmaps_dir / ".format").write_text(str(FORMAT))
     cfg.names_file.parent.mkdir(parents=True, exist_ok=True)
     cfg.names_file.write_text(json.dumps(names, indent=1, ensure_ascii=False))
 
-    log(f"Użyte replaye: {used}, błędne: {skipped}, bez pozycji: {no_pos}, mapy: {len(grids)}")
+    summary = {"time": time.time(), "battles": used, "maps": sorted(set(maps_used)),
+               "source": source, "full": not append}
+    if used or not append:
+        # serwer patrzy na ten plik: po zmianie przeładowuje heatmapy i pokazuje komunikat
+        tmp = cfg.build_stamp.with_suffix(".tmp")
+        tmp.write_text(json.dumps(summary, ensure_ascii=False))
+        os.replace(tmp, cfg.build_stamp)
+
+    log(f"Użyte replaye: {used}, błędne: {skipped}, bez pozycji: {no_pos}, mapy: {len(grids)}, "
+        f"trafienia z pozycją strzelca: {hits} ({time.time() - started:.1f} s)")
     if no_pos and not used:
         log("Żaden replay nie dał pozycji: format pakietów pewnie się zmienił.\n"
             "Uruchom `python -m wotmap inspect <replay>` i ustaw position_packet/position_offset w config.toml.")
+    return summary

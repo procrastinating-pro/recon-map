@@ -93,7 +93,7 @@ async function loadView(quiet = false) {
 }
 
 async function pollLive() {
-  try { st.live = await api("/api/state"); } catch { st.live = { status: "error" }; }
+  try { st.live = await api("/api/state?client=1"); } catch { st.live = { status: "error" }; }
   if (st.live.data_version !== undefined) {
     if (st.dataVersion !== null && st.live.data_version !== st.dataVersion) onDataUpdated(st.live.last_update);
     st.dataVersion = st.live.data_version;
@@ -139,12 +139,18 @@ async function onDataUpdated(info) {
   if (st.view) st.view._key = null;
   await loadView();
   const n = $("updated");
-  const maps = info && info.maps ? info.maps.join(", ") : "";
-  const k = info ? info.battles : 1;
-  n.textContent = `Heatmapy zaktualizowane: +${k} ${k === 1 ? "bitwa" : k < 5 ? "bitwy" : "bitew"}${maps ? ` (${maps})` : ""}`;
+  const maps = info && info.maps ? info.maps.slice(0, 4).join(", ") + (info.maps.length > 4 ? "…" : "") : "";
+  const k = info && info.battles !== undefined ? info.battles : 1;
+  const src = info && info.source === "import" ? " z importu" : "";
+  n.textContent = `Heatmapy zaktualizowane${src}: +${k} ${battlesWord(k)}${maps ? ` (${maps})` : ""}`;
   n.hidden = false;
   clearTimeout(onDataUpdated.t);
   onDataUpdated.t = setTimeout(() => (n.hidden = true), 15000);
+}
+
+function battlesWord(k) {
+  const d = k % 10, dd = k % 100;
+  return k === 1 ? "bitwa" : d >= 2 && d <= 4 && (dd < 12 || dd > 14) ? "bitwy" : "bitew";
 }
 
 // ---------- warstwy ----------
@@ -155,20 +161,26 @@ function renderLayerList() {
     box.innerHTML = `<div class="info">Brak heatmap dla tej mapy. Zbuduj je: <code>python -m wotmap build</code></div>`;
   } else {
     box.innerHTML = v.layers.map((l) => {
-      if (!(l.id in st.enabled)) st.enabled[l.id] = l.id !== "counter";
-      const mins = Math.round(l.seconds / 60);
-      return `<label class="layer ${l.seconds ? "" : "empty"}">
+      if (!(l.id in st.enabled)) st.enabled[l.id] = l.default;
+      const amount = l.unit === "count" ? `${l.total} zgon.` : `${Math.round(l.total / 60)} min`;
+      const tip = `Pojazdów w danych: ${l.n}` + (l.unit === "count" ? "" : `, łączny czas: ${amount}`) +
+        (l.damage ? `, zadane obrażenia: ${l.damage.toLocaleString("pl")} HP` : "") +
+        (l.low ? ". Za mało danych – traktuj orientacyjnie." : "");
+      return `<label class="layer ${l.total ? "" : "empty"}">
         <input type="checkbox" data-id="${l.id}" ${st.enabled[l.id] ? "checked" : ""}>
         <span class="sw" style="background:${l.color}"></span>${esc(l.label)}
-        <small title="łączny czas w danych">${mins} min</small></label>`;
+        <small class="n ${l.low ? "low" : ""}" title="${esc(tip)}">n=${l.n}${l.low ? " ⚠" : ""}</small></label>`;
     }).join("");
     box.querySelectorAll("input").forEach((inp) =>
       inp.addEventListener("change", () => { st.enabled[inp.dataset.id] = inp.checked; draw(); }));
   }
   const b = v ? v.battles : [0, 0];
+  const low = v && v.layers.some((l) => st.enabled[l.id] && l.low);
   $("info").textContent = v
-    ? `Dane: ${b[0]} bitew ze spawnu 1, ${b[1]} ze spawnu 2. Faza: ${phaseLabel(currentPhase())}. ` +
-      `Wrogów widać w replayach tylko po wykryciu.`
+    ? `Dane: ${b[0]} ${battlesWord(b[0])} ze spawnu 1, ${b[1]} ze spawnu 2. Faza: ${phaseLabel(currentPhase())}. ` +
+      `n = ile pojazdów danej klasy jest w danych` +
+      (low ? " (⚠ poniżej 10: mało wiarygodne, dodaj replaye: ./wot.sh import <folder>)" : "") +
+      `. Wrogów widać w replayach tylko po wykryciu.`
     : "";
 }
 
@@ -229,7 +241,7 @@ function draw() {
     ctx.save();
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
-    for (const l of v.layers) if (st.enabled[l.id] && l.seconds) ctx.drawImage(layerCanvas(l), 0, 0, S, S);
+    for (const l of v.layers) if (st.enabled[l.id] && l.total) ctx.drawImage(layerCanvas(l), 0, 0, S, S);
     ctx.restore();
   }
 
@@ -318,7 +330,7 @@ function onHover(e) {
   const sq = ROWS[Math.min(9, Math.floor((py / S) * 10))] + COLS[Math.min(9, Math.floor((px / S) * 10))];
   const parts = [sq];
   for (const l of v.layers) {
-    if (!st.enabled[l.id] || !l.seconds) continue;
+    if (!st.enabled[l.id] || !l.total) continue;
     const n = l.grid.length;
     const val = l.grid[Math.min(n - 1, Math.floor((py / S) * n))][Math.min(n - 1, Math.floor((px / S) * n))];
     if (val >= 0.06) parts.push(`${l.id}: ${Math.round(val * 100)}%`);

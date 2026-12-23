@@ -5,11 +5,15 @@ Po powrocie do garażu (sygnał z LiveWatcher) oraz co minutę na wszelki wypade
    (nazwa = pierwsze 16 znaków md5, tak samo jak w wot.sh, więc bez duplikatów),
 2. dokłada tylko te nowe bitwy do heatmap ich map (append),
 3. podbija `version`, po czym strona sama przeładowuje widok.
+
+Każdy build (też `./wot.sh import` z terminala) zapisuje data/.last_build;
+serwer patrzy na ten plik, więc import działa bez restartu.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import threading
 import time
@@ -21,6 +25,7 @@ from .replay import ReplayError, read_header
 
 SETTLE_S = 3.0      # plik replaya musi być niezmieniony tak długo (gra mogła jeszcze pisać)
 FALLBACK_S = 60.0   # dodatkowe sprawdzenie, nawet bez sygnału końca bitwy
+STAMP_POLL_S = 5.0  # jak często sprawdzamy, czy ktoś inny (import) przebudował heatmapy
 
 
 def file_md5(path: Path) -> str:
@@ -35,7 +40,7 @@ class AutoUpdater(threading.Thread):
     def __init__(self, cfg: Config, on_update=None, log=print):
         super().__init__(daemon=True)
         self.cfg = cfg
-        self.archive = cfg.data_dir / "replays_archive"
+        self.archive = cfg.archive_dir
         self.on_update = on_update
         self.log = log
         self.version = 0
@@ -43,6 +48,30 @@ class AutoUpdater(threading.Thread):
         self._wake = threading.Event()
         self._seen: dict[Path, tuple[float, int]] = {}  # plik -> (mtime, rozmiar) już obsłużony
         self._lock = threading.Lock()
+        self._stamp = self._stamp_mtime()
+
+    def _stamp_mtime(self) -> float:
+        try:
+            return self.cfg.build_stamp.stat().st_mtime
+        except FileNotFoundError:
+            return 0.0
+
+    def poll_stamp(self) -> bool:
+        """Heatmapy zmieniły się na dysku (nasz build albo import) → odśwież serwer i stronę."""
+        mtime = self._stamp_mtime()
+        if mtime == self._stamp:
+            return False
+        self._stamp = mtime
+        try:
+            info = json.loads(self.cfg.build_stamp.read_text())
+        except (OSError, ValueError):
+            info = {}
+        self.version += 1
+        self.last = {"time": info.get("time", time.time()), "battles": info.get("battles", 0),
+                     "maps": info.get("maps", []), "source": info.get("source", "")}
+        if self.on_update:
+            self.on_update()
+        return True
 
     def notify_battle_end(self) -> None:
         self._wake.set()
@@ -94,18 +123,8 @@ class AutoUpdater(threading.Thread):
             if not self.cfg.classes_file.exists():
                 self.log("auto-update: brak danych z gry (uruchom ./wot.sh update)")
                 return []
-            maps = []
-            for f in new:
-                try:
-                    maps.append(read_header(f).map_display_name)
-                except ReplayError:
-                    pass
-            build(new, self.cfg, append=True, log=lambda m: self.log(f"auto-update: {m}"))
-            (self.cfg.data_dir / ".last_build").touch()
-            self.version += 1
-            self.last = {"time": time.time(), "battles": len(new), "maps": maps}
-            if self.on_update:
-                self.on_update()
+            build(new, self.cfg, append=True, log=lambda m: self.log(f"auto-update: {m}"), source="battle")
+            self.poll_stamp()
             return new
 
     def run(self) -> None:
@@ -115,12 +134,18 @@ class AutoUpdater(threading.Thread):
             self.check()
         except Exception as exc:
             self.log(f"auto-update: błąd: {exc}")
+        last_scan = time.monotonic()
         while True:
-            fired = self._wake.wait(FALLBACK_S)
+            fired = self._wake.wait(STAMP_POLL_S)
             self._wake.clear()
-            if fired:
-                time.sleep(SETTLE_S)
             try:
-                self.check()
+                if fired or time.monotonic() - last_scan >= FALLBACK_S:
+                    if fired:
+                        time.sleep(SETTLE_S)
+                    last_scan = time.monotonic()
+                    self.check()
+                if self.poll_stamp():
+                    self.log(f"heatmapy przeładowane ({self.last.get('battles', 0)} bitew, "
+                             f"{self.last.get('source') or 'build'})")
             except Exception as exc:  # wątek nie może umrzeć po cichu
                 self.log(f"auto-update: błąd: {exc}")

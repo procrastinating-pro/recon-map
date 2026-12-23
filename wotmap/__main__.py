@@ -20,8 +20,13 @@ def main(argv=None) -> int:
     p_insp = sub.add_parser("inspect", help="pokaż nagłówek i typy pakietów replaya")
     p_insp.add_argument("replay", type=Path)
     p_build = sub.add_parser("build", help="zbuduj heatmapy z replayów")
-    p_build.add_argument("dirs", nargs="*", type=Path, help="katalogi lub pliki .wotreplay")
+    p_build.add_argument("dirs", nargs="*", type=Path,
+                         help="katalogi lub pliki .wotreplay (domyślnie: archiwum + importy + replays_dirs)")
     p_build.add_argument("--append", action="store_true", help="dołóż do istniejących heatmap")
+    p_build.add_argument("--check", action="store_true",
+                         help="tylko sprawdź, czy heatmapy mają aktualny format (kod wyjścia 1 = przebuduj)")
+    p_imp = sub.add_parser("import", help="dodaj replaye innych graczy (pliki, foldery, .zip)")
+    p_imp.add_argument("paths", nargs="+", type=Path)
     p_serve = sub.add_parser("serve", help="uruchom serwer z mapą")
     p_serve.add_argument("--host", default="127.0.0.1", help="0.0.0.0 = dostęp z telefonu w LAN")
     p_serve.add_argument("--port", type=int)
@@ -74,21 +79,28 @@ def main(argv=None) -> int:
         return 0
 
     if args.cmd == "build":
-        from .heatmap import build
-        sources = args.dirs or cfg.replays_dirs or ([cfg.live_replays_dir] if cfg.live_replays_dir else [])
-        if not sources:
-            print("Podaj katalog z replayami albo ustaw replays_dirs / game_dir w config.toml", file=sys.stderr)
+        from .heatmap import all_replays, build, format_ok
+        if args.check:
+            return 0 if format_ok(cfg) else 1
+        files = all_replays(cfg, args.dirs or None)
+        if not files:
+            print("Brak replayów (archiwum, importy i replays_dirs są puste)", file=sys.stderr)
             return 2
-        files: list[Path] = []
-        for src in sources:
-            src = src.expanduser()
-            if src.is_file():
-                files.append(src)
-            else:
-                files += [f for f in src.rglob("*.wotreplay") if f.name != "temp.wotreplay"]
         print(f"Replayów do przetworzenia: {len(files)}")
-        build(sorted(files), cfg, append=args.append)
+        build(files, cfg, append=args.append, source="build")
         return 0
+
+    if args.cmd == "import":
+        from .importer import import_replays
+        if not cfg.classes_file.exists():
+            print("Brak danych z gry – najpierw ./wot.sh update", file=sys.stderr)
+            return 2
+        missing = [p for p in args.paths if not p.expanduser().exists()]
+        if missing:
+            print("Nie ma takiej ścieżki: " + ", ".join(map(str, missing)), file=sys.stderr)
+            return 2
+        res = import_replays(args.paths, cfg)
+        return 0 if res["new"] or res["duplicates"] else 1
 
     if args.cmd == "serve":
         from .server import serve
