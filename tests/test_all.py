@@ -883,6 +883,29 @@ def test_vehicle_tier_weights(tmp_path, cfg):
     assert only.for_tier(8, HT, 1).data[0, 0, HT, 0, 5, 6] == 10
 
 
+def test_battles_at_position():
+    """Z ilu bitew wynika pozycja: postój albo trafienia, bez przejazdów, innych klas i innych faz."""
+    from wotmap.battles import BattleStore
+    s = BattleStore("m", [-500, -500, 500, 500], 32)
+    #        rodzaj, drużyna, klasa, faza, wiersz, kolumna, wartość
+    for cells in ([(0, 0, HT, 0, 5, 5, 60)], [(0, 0, HT, 0, 5, 6, 3), (0, 0, HT, 0, 4, 5, 3)],
+                  [(3, 0, HT, 0, 6, 6, 300)], [(0, 0, HT, 0, 5, 5, 2)], [(0, 0, MT, 0, 5, 5, 60)],
+                  [(0, 1, HT, 0, 5, 5, 60)], [(0, 0, HT, 2, 5, 5, 60)], [(0, 0, HT, 0, 5, 7, 60)]):
+        g = s.empty()
+        for *cell, v in cells:
+            g.data[tuple(cell)] = v
+        s.add(g, {"tier_min": 8, "tier_max": 8})
+    assert s.battles_at(1, HT, [0], [(5, 5), (20, 20)]) == [3, 0]
+    assert s.battles_at(1, HT, [0, 1, 2], [(5, 5)]) == [4]
+    # pojazdy różnych poziomów z tej samej bitwy to nadal jedna bitwa
+    a, b = s.empty(), s.empty()
+    a.data[0, 0, HT, 0, 20, 20] = b.data[0, 0, HT, 0, 20, 20] = 30
+    s.add(s.empty(), {"tier_min": 7, "tier_max": 8}, {7: a, 8: b})
+    assert s.battles_at(1, HT, [0], [(20, 20)]) == [1]
+    s.add(s.empty(), {})      # stary plik: jedna suma bez opisu bitew
+    assert s.battles_at(1, HT, [0], [(5, 5)]) is None
+
+
 def test_battles_format4_loads(tmp_path):
     """Plik sprzed podziału na poziomy: do przebudowy czołgi ważą jak ich bitwa."""
     from wotmap.battles import BattleStore
@@ -912,7 +935,10 @@ def test_battle_meta_and_view(tmp_path, cfg):
     assert app.map_view("19_monastery", MT, 1, "all", 6)["tier_info"]["same"] == 1
     assert app.map_view("19_monastery", MT, 1, "all", 9)["tier_info"]["same"] == 0
     assert app.map_view("19_monastery", MT, 1, "all", 9, tier_weight=False)["tier_info"] is None
-    json.dumps(app.map_view("19_monastery", MT, 1, "all", 9))
+    view = app.map_view("19_monastery", MT, 1, "all", 9)
+    json.dumps(view)
+    picks = [s for s in view["tactical"]["symbols"] if str(s.get("label", "")).startswith("P")]
+    assert picks and all(s["battles"] == 1 for s in picks)
     # build dzieli pojazdy na poziomy (T-34 = V); suma bez wag się nie zmienia
     info = app.map_view("19_monastery", MT, 1, "all", 5)["tier_info"]
     assert (info["vehicles"], info["vehicles_same"]) == (1, 1)

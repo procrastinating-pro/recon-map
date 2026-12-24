@@ -77,7 +77,8 @@ a program zapisuje, co działo się w każdym polu, osobno dla klasy, spawnu i f
 o dwa 25%, dalej 10%. Dla Twojej klasy w Twojej drużynie liczy się poziom czołgu, dla reszty poziomy całej bitwy.
 
 **Ile temu ufać:** przy każdej warstwie jest **n**, czyli liczba czołgów w danych, a ⚠ oznacza, że to za mało.
-Sensownie robi się od około 30 bitew na mapę.
+Sensownie robi się od około 30 bitew na mapę. Przy P1–P3 widać też, **z ilu bitew** wynika dana pozycja:
+„1 bitwa” to pojedynczy przypadek, a nie sprawdzone miejsce.
 
 **Czego statystyki nie mówią:**
 
@@ -144,7 +145,8 @@ kliknięty punkt (jeśli klikniesz; „Wyczyść” wraca do automatu) → Twoja
 → Twój spawn w trwającej bitwie → najlepsza pozycja (arta: P z największym pokryciem celów,
 pozostałe klasy: P1). Panel pokazuje „Liczone z: …”.
 
-- **Plan na start**: dla P1–P3 typowy czas dojazdu Twojej klasy i najwcześniejszy czas
+- **Plan na start**: dla P1–P3 liczba bitew, z których wynika pozycja (Twoja klasa stała tam
+  co najmniej 5 s albo stamtąd trafiała, w wybranej fazie; 1 = pojedynczy przypadek), typowy czas dojazdu Twojej klasy i najwcześniejszy czas
   dotarcia wroga w promieniu 100 m (z klasą), z oceną „zdążysz” albo „wróg może być pierwszy”
   (zapas 5 s). Dla arty dodatkowo **trafisz N% celów**: jaki udział typowych pozycji wroga
   (warstwa celów) pocisk z tej pozycji dosięga, tor lotu liczony nad terenem i budynkami.

@@ -148,6 +148,18 @@ class App:
         speed, grav = self.arty_ballistics(tier or None)
         return speed, grav, 45.0
 
+    def _count_battles(self, name: str, grid: MapGrid, me: int, team: int, phase: str, tac: dict) -> None:
+        """Dopisuje do P1–P3 (znaki i plan), z ilu bitew wynika dana pozycja."""
+        picks = [s for s in tac["symbols"] if s["side"] == "friend" and s["cls"] == me]
+        phases = list(range(len(PHASES))) if phase == "all" else [PHASES.index(phase)]
+        found = self.store(name).battles_at(team, me, phases, [grid.cell(*s["xy"]) for s in picks])
+        for sym, n in zip(picks, found or []):
+            n = max(n, 1)   # pozycja z samych krótkich przejazdów też wzięła się z jakiejś bitwy
+            sym["battles"] = n
+            for row in tac.get("plan", []):
+                if row["label"] == sym["label"]:
+                    row["battles"] = n
+
     @lru_cache(maxsize=48)
     def map_view(self, name: str, me: int, team: int, phase: str, tier: int = 0,
                  vehicle: str = "", enemy_spg: str | None = None, tier_weight: bool = True) -> dict:
@@ -178,6 +190,7 @@ class App:
                            np.array(tgt["grid"]) if tgt else None,
                            self.own_gun(vehicle, tier) if me == 4 else None)
             view["layers"] += tac.pop("terrain_layers", [])
+            self._count_battles(name, grid, me, team, phase, tac)
             view["tactical"] = tac
         return view
 

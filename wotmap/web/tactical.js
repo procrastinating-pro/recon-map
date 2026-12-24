@@ -221,8 +221,15 @@ function drawSymbol(sym, toPx) {
     ctx.arc(0, 0, Math.min(iw, ih) * 0.42, 0, Math.PI * 2); ctx.fill();
   }
   ctx.restore();
-  const tag = sym.label || CLS_SHORT[sym.cls] || "";
-  if (friend) haloText(tag, px + w / 2 + 4, py, color, 12, "left");
+  const tag = (sym.label || CLS_SHORT[sym.cls] || "") +
+    (sym.battles === undefined ? "" : ` · ${sym.battles} ${battlesWord(sym.battles)}`);
+  if (friend) {
+    ctx.save(); ctx.font = `700 12px ${MONO}`;
+    const fits = px + w / 2 + 8 + ctx.measureText(tag).width <= canvas.width;
+    ctx.restore();
+    if (fits) haloText(tag, px + w / 2 + 4, py, color, 12, "left");
+    else haloText(tag, px - w / 2 - 4, py, color, 12, "right");   // przy prawym brzegu mapy
+  }
   else haloText(tag, px, py + h / 2 + 9, color, 10);
 }
 

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .heatmap import FORMAT, MapGrid
+from .heatmap import DMG, FORMAT, OCC, MapGrid
 from .oscompat import replace
 
 SPARSE = ("data", "arrive")                                 # duże tablice, prawie same zera
@@ -25,6 +25,7 @@ DENSE = ("battles", "counts", "arrive_n", "hit_dist")
 TIER_WEIGHTS = (1.0, 0.5, 0.25)
 TIER_FLOOR = 0.1         # dalej niż wyżej: nadal liczy się trochę, żeby mapa nie znikała
 TIER_UNKNOWN = 0.5
+STAY_S = 5.0             # tyle sekund w miejscu (3 × 3 pola) to pobyt, a nie sam przejazd
 
 
 def gap_weight(gap: int) -> float:
@@ -122,6 +123,29 @@ class BattleStore:
             info["vehicles_same"] = sum(k for k, (_, t) in zip(n, self.parts) if t == tier)
         out = self.total(w, own)
         out.tier_info = info
+        return out
+
+    def battles_at(self, team: int, cls: int, phases: list[int], cells: list[tuple[int, int]]) -> list[int] | None:
+        """Dla każdej komórki: w ilu bitwach pojazdy tej klasy i drużyny (1/2) spędziły tam (±1 pole)
+        co najmniej STAY_S albo zadały stamtąd obrażenia. Prawdziwa liczba, bez wag.
+        None = stary plik z jedną sumą na mapę, nie wiadomo."""
+        if not all(self.meta):
+            return None
+        n = self.grid
+        shape = self.empty().data.shape
+        base = {k: [int(np.ravel_multi_index((k, team - 1, cls, ph, 0, 0), shape)) for ph in phases]
+                for k in (OCC, DMG)}
+        maps = {k: np.zeros((len(self), n * n)) for k in base}
+        for (battle, _), (idx, val) in zip(self.parts, self._sparse["data"]):
+            for k, starts in base.items():
+                for start in starts:       # indeksy są rosnące (flatnonzero)
+                    a, b = np.searchsorted(idx, (start, start + n * n))
+                    maps[k][battle, idx[a:b].astype(np.int64) - start] += val[a:b]
+        out = []
+        for r, c in cells:
+            near = {k: m.reshape(-1, n, n)[:, max(0, r - 1):r + 2, max(0, c - 1):c + 2].sum(axis=(1, 2))
+                    for k, m in maps.items()}
+            out.append(int(((near[OCC] >= STAY_S) | (near[DMG] > 0)).sum()))
         return out
 
     # ---------- plik ----------

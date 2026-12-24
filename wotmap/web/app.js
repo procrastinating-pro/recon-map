@@ -737,6 +737,10 @@ function renderPlan() {
       bits.unshift(`<span class="${c}">trafisz ${p.cover}% celów</span>`);
     }
     if (!bits.length && !verdict) bits.push("za mało danych o czasach");
+    if (p.battles !== undefined) {
+      bits.unshift(`<span class="${p.battles > 1 ? "" : "mid"}" title="W tylu bitwach Twoja klasa stała tu albo stąd strzelała (w wybranej fazie)">` +
+        `${p.battles} ${battlesWord(p.battles)}</span>`);
+    }
     return `<div class="row" data-label="${p.label}" title="Kliknij, by liczyć z tej pozycji">
       <span class="tag">${p.label}</span><span>${bits.join(" · ")}${verdict ? " → " + verdict : ""}</span></div>`;
   });
