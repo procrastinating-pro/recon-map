@@ -1,8 +1,15 @@
 # recon-map
 
-Heatmapy pozycji w **World of Tanks** dla każdej klasy (LT/MT/HT/TD/SPG), budowane z replayów
-i wyświetlane w przeglądarce (drugi monitor / telefon). Aplikacja sama wykrywa trwającą bitwę
-(mapa, spawn, Twój czołg) i przełącza widok.
+## 🧠 Mapa do World of Tanks, która sama się uczy, gdy grasz
+
+**Ty grasz. Ona zapamiętuje.** Po każdej bitwie Recon Map sam dokłada ją do swojej wiedzy: gdzie czołgi
+przeżywały, skąd zadawały obrażenia, którędy jechał wróg i gdzie kończyły się błędy. Przy następnej bitwie
+na tej mapie podpowiedzi są już o nią mądrzejsze. Bez klikania i bez wysyłania czegokolwiek do sieci.
+
+**Każda bitwa, wygrana czy przegrana, uczy Twoją mapę.**
+
+Zobaczysz ją w przeglądarce, na drugim monitorze albo telefonie. Sama wykrywa trwającą bitwę (mapę, spawn
+i Twój czołg) i pokazuje pozycje dla Twojej klasy: LT, MT, HT, TD albo SPG.
 
 ❤️ **Podoba Ci się Recon Map?** Program jest darmowy. Jeśli chcesz wesprzeć jego rozwój, możesz
 [zostać sponsorem procrastinating-pro na GitHubie](https://github.com/sponsors/procrastinating-pro).
