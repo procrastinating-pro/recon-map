@@ -10,11 +10,11 @@ Code comments, docstrings, CLI/log output, UI text, README and commit messages a
 
 Update this section when something here changes; check `git log` and the releases page if it looks old.
 
-- **Released:** 0.3.0 (`.deb` and Windows installer): command-post look, weighting of the player's class by each vehicle's own tier (`FORMAT` 5), vehicle name and tier in the battle banner. `main` is ahead of it only in docs.
+- **Released:** 0.3.0 (`.deb` and Windows installer): command-post look, weighting of the player's class by each vehicle's own tier (`FORMAT` 5), vehicle name and tier in the battle banner. `main` is ahead of it in docs and one unreleased UI fix: the artillery "shell does not reach" overlay (grey, striped, outlined; enemy-artillery cover drawn as an outline only).
 - **Decision: no new map features for now, collect data first.** The local data has 96 battles on 41 maps (at most 5 on one map); maps become useful from about 30 battles each. Importing other players' replays is the fastest way there.
 - **Waiting for more data:** a won/lost filter or extra weight for wins. `won` is already stored per battle but unused, so this is a new weight function, not a format change.
 - **Open:**
-  - The 0.3.0 release page still has only the auto-generated changelog link. The Polish notes are in `dist/opis-0.3.0/nowosci-0.3.0.md` (git-ignored, local only). `gh` is not installed, so they have to be pasted by hand or after `gh auth login`.
+  - The 0.3.0 release page still has only the auto-generated changelog link. The Polish notes are in `dist/opis-0.3.0/nowosci-0.3.0.md` (git-ignored, local only). `gh` is not installed, and the owner does not want to log in with it, so they have to be pasted by hand.
   - The new look has been checked in headless Firefox with simulated battles; the user has seen the banner in a real battle, but the clock and the rest are not confirmed.
 - **After a game patch:** check that new battles still get added (see "Replay format").
 

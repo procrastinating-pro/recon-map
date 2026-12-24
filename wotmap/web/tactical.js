@@ -255,15 +255,32 @@ function drawLos(los, center, radiusPx) {
   ctx.restore();
 }
 
-// Arta: 0 = poza zasięgiem (przyciemnione), 2 = tor zasłania teren (czerwone kreskowanie).
-function drawReach(reach) {
-  if (!reach || !reach.n) return;
+// Arta: 0 = poza zasięgiem, 2 = tor zasłania teren albo budynek. Oba obszary tracą kolor
+// i ciemnieją (kolor = doleci), a "zasłonięte" ma jeszcze rzadkie ukośne pasy i jasny obrys.
+// Tło jest na tyle ciemne, że pasy widać tak samo na jasnych dachach, trawie i pod innymi warstwami.
+let stripePat = null;
+function stripePattern() {
+  if (stripePat) return stripePat;
+  const p = document.createElement("canvas"), d = 14;
+  p.width = p.height = d;
+  const c = p.getContext("2d");
+  c.strokeStyle = "rgba(255,255,255,.5)"; c.lineWidth = 1.8;
+  // "\", odwrotnie niż kreskowanie warstw "/", żeby się nie zlewały
+  c.beginPath();
+  for (const k of [-d, 0, d]) { c.moveTo(k - 2, -2); c.lineTo(k + d + 2, d + 2); }
+  c.stroke();
+  return (stripePat = ctx.createPattern(p, "repeat"));
+}
+
+// Maski i obrys liczymy raz na wynik: draw() woła to przy każdym odświeżeniu.
+function reachShapes(reach) {
+  if (reach.shapes) return reach.shapes;
   const n = reach.n, S = canvas.width;
-  for (const [code, fill] of [["0", "rgba(0,0,0,.5)"], ["2", null]]) {
+  const area = (test, ...fills) => {
     const m = document.createElement("canvas");
     m.width = m.height = n;
     const c = m.getContext("2d"), im = c.createImageData(n, n);
-    for (let i = 0; i < n * n; i++) if (reach.cells[i] === code) im.data[i * 4 + 3] = 255;
+    for (let i = 0; i < n * n; i++) if (test(reach.cells[i])) im.data[i * 4 + 3] = 255;
     c.putImageData(im, 0, 0);
     const off = document.createElement("canvas");
     off.width = off.height = S;
@@ -271,14 +288,39 @@ function drawReach(reach) {
     o.imageSmoothingEnabled = true;
     o.drawImage(m, 0, 0, S, S);
     o.globalCompositeOperation = "source-in";
-    if (fill) { o.fillStyle = fill; o.fillRect(0, 0, S, S); }
-    else {
-      // "nie doleci": ciemne + biała kratka (czerwień jest zajęta przez wroga i cele)
-      o.fillStyle = "rgba(0,0,0,.5)"; o.fillRect(0, 0, S, S);
-      o.fillStyle = hatchPattern("#ffffff", true); o.fillRect(0, 0, S, S);
-    }
-    ctx.drawImage(off, 0, 0);
-  }
+    o.fillStyle = fills[0]; o.fillRect(0, 0, S, S);
+    o.globalCompositeOperation = "source-atop";
+    for (const f of fills.slice(1)) { o.fillStyle = f; o.fillRect(0, 0, S, S); }
+    return off;
+  };
+  const g = Array.from({ length: n }, (_, r) => Array.from({ length: n }, (_, c) => (reach.cells[r * n + c] === "2" ? 1 : 0)));
+  reach.shapes = {
+    gray: area((v) => v !== "1", "#808080"),
+    far: area((v) => v === "0", "rgba(0,0,0,.55)"),
+    blocked: area((v) => v === "2", "rgba(12,14,17,.66)"),
+    stripes: area((v) => v === "2", stripePattern()),
+    edge: chain(contourSegments(g, 0.5)).filter((l) => l.length >= 5),
+  };
+  return reach.shapes;
+}
+
+function drawReach(reach) {
+  if (!reach || !reach.n) return;
+  const sh = reachShapes(reach);
+  ctx.save();
+  ctx.globalCompositeOperation = "saturation";
+  ctx.drawImage(sh.gray, 0, 0);
+  ctx.restore();
+  ctx.drawImage(sh.far, 0, 0);
+  ctx.drawImage(sh.blocked, 0, 0);
+  ctx.drawImage(sh.stripes, 0, 0);
+  strokeLines(sh.edge, reach.n, "#f2f2f2", 1.5);
+}
+
+// Sam kontur osłony, na wierzchu zasięgu arty: dwie kratki naraz byłyby nieczytelne.
+function drawCoverOutline(layer) {
+  const g = layer.grid;
+  strokeLines(chain(contourSegments(g, 0.5)).filter((l) => l.length >= 10), g.length, layer.color, 2, [6, 5]);
 }
 
 function reachAt(reach, fx, fy) {

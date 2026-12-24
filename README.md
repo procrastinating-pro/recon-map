@@ -45,7 +45,7 @@ a w grze włącz nagrywanie replayów „Wszystkie”.
 
 ![Artyleria na Ensku: cele, pozycje i miejsca, do których pocisk nie doleci](docs/img/arta.jpg)
 
-*Arta: typowe cele, dobre pozycje i miejsca, do których pocisk nie doleci (biała kratka).*
+*Arta: typowe cele, dobre pozycje i miejsca, do których pocisk nie doleci (szare, w ukośne pasy).*
 
 ![Berlin w stylu Heatmapa](docs/img/heatmapa.jpg)
 
@@ -123,10 +123,10 @@ natężenia, gruby = 65%). Do tego znaki w uproszczonym stylu APP-6:
 | ikona w ramce | ukośna kreska = LT (rozpoznanie), owal = MT, owal z kreską = HT, Λ = TD, koło = arta |
 | niebieski łuk **HD** | stanowisko hull-down (z terenu, tylko tam, gdzie Twoja drużyna jeździ) |
 | czerwona przerywana **LF 1:00** | linia fazowa: dokąd wróg typowo dociera najwcześniej w danym czasie |
-| zielone kreskowanie krzyżowe | teren zasłania tor pocisku wrogiej arty |
+| zielone kreskowanie krzyżowe | teren zasłania tor pocisku wrogiej arty (gdy grasz artą: sam zielony kontur) |
 | białe × | zgony Twojej klasy |
 | przyciemnienie w okręgu | czego nie widać z punktu analizy (teren i budynki) |
-| ciemne z białą kratką (arta) | z punktu analizy pocisk tam nie doleci, bo tor zasłania teren albo budynek |
+| szare w ukośne pasy, z białym obrysem (arta) | z punktu analizy pocisk tam nie doleci, bo tor zasłania teren albo budynek |
 | niebieskie kółko **TY** | Twoja pozycja na żywo (opcja, można wyłączyć) |
 | OBJ · BAZA | bazy: niebieska ciągła = Twoja, czerwona przerywana = wroga |
 
@@ -192,7 +192,7 @@ albo 3,125 m, z kafli `spaces/<mapa>/*.cdata_processed`).
   (2,3 m) w zasięgu widzenia.
 - **Arta: dokąd doleci pocisk**: niski tor pocisku z punktu analizy do każdego miejsca,
   z prędkością pocisku, grawitacją i maks. podniesieniem lufy z plików gry (wybrana arta albo
-  typowa arta poziomu) oraz z różnicą wysokości. Biała kratka oznacza, że tor zasłania teren
+  typowa arta poziomu) oraz z różnicą wysokości. Szary obszar w ukośne pasy oznacza, że tor zasłania teren
   albo budynek, przyciemnienie, że cel jest poza zasięgiem. Pod kursorem widać
   „lot ~3,2 s” albo „tor zasłania teren lub budynek – nie doleci”. Z bliska tor jest bardzo
   płaski (na 150 m wznosi się kilka metrów), więc w miastach domy zasłaniają dużo.

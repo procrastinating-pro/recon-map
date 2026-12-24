@@ -410,6 +410,7 @@ function draw() {
   ctx.fillRect(0, 0, S, S);
   const v = st.view;
   if (!v) return;
+  const artyReach = st.los && st.los.kind === "reach" && st.origin && $("optLos").checked;
   if (st.img) ctx.drawImage(st.img, 0, 0, S, S);
   if (st.img) { ctx.fillStyle = "rgba(0,0,0,.3)"; ctx.fillRect(0, 0, S, S); } // kontrast dla heatmap
   else { ctx.fillStyle = "#22262b"; ctx.fillRect(0, 0, S, S); }
@@ -423,6 +424,7 @@ function draw() {
     for (const l of v.layers) {
       if (!st.enabled[l.id] || !l.total) continue;
       if (l.style === "marks") continue; // znaczniki rysujemy na wierzchu, po heatmapach
+      if (artyReach && l.id === "cover") continue; // przy zasięgu arty sam kontur, niżej
       const paint = tactical ? () => drawTacticalLayer(l) : (() => {
         const img = layerCanvas(l);
         return () => ctx.drawImage(img, 0, 0, S, S);
@@ -443,11 +445,14 @@ function draw() {
     ctx.restore();
   }
 
-  drawGrid();
+  if (artyReach && v.bounds) {
+    drawReach(st.los);
+    for (const l of v.layers) if (l.id === "cover" && st.enabled[l.id] && l.total) drawCoverOutline(l);
+  }
+  drawGrid();   // po zasięgu arty, żeby litery i cyfry kratki zostały czytelne
   if (v.bounds) {
-    if (st.los && st.origin && $("optLos").checked) {
-      if (st.los.kind === "reach") drawReach(st.los);
-      else drawLos(st.los, toPx(...st.origin.xy), metersToPx(st.los.r));
+    if (st.los && st.los.kind !== "reach" && st.origin && $("optLos").checked) {
+      drawLos(st.los, toPx(...st.origin.xy), metersToPx(st.los.r));
     }
     const tac = v.tactical || {};
     const arr = tac.arrival || {};
