@@ -39,7 +39,7 @@ def main():
     meta = {"name": "demo", "bounds": [-500, -500, 500, 500], "has_minimap": True,
             "bases": {"1": [[-350, -350]], "2": [[350, 350]]},
             "spawns": {"1": [[-380, -350], [-350, -390]], "2": [[380, 350], [350, 390]]}}
-    (mdir / "meta.json").write_text(json.dumps(meta))
+    (mdir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     img = Image.new("RGB", (512, 512), (58, 74, 52))
     d = ImageDraw.Draw(img)
     for _ in range(60):
@@ -47,7 +47,7 @@ def main():
         d.ellipse((x - r, y - r, x + r, y + r), fill=(rng.randint(40, 90), rng.randint(70, 110), 50))
     d.line((0, 300, 512, 220), fill=(90, 110, 140), width=18)
     img.filter(ImageFilter.GaussianBlur(4)).save(mdir / "minimap.png")
-    cfg.classes_file.write_text(json.dumps(CLS))
+    cfg.classes_file.write_text(json.dumps(CLS), encoding="utf-8")
 
     tmp = Path(tempfile.mkdtemp())
     files = []

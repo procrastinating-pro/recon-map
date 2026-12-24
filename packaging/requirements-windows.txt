@@ -1,0 +1,4 @@
+# Wersje dołączane do instalatora Windows (gotowe koła z PyPI).
+numpy==2.5.5
+pillow==13.0.0
+pycryptodomex==3.24.2

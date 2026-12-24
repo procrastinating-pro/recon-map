@@ -66,13 +66,7 @@ async function init() {
     localStorage.setItem("optLivePos", $("optLivePos").checked ? "1" : "0");
     pollLive();
   });
-  const entries = Object.entries(st.specs).filter(([, v]) => v.name)
-    .sort((a, b) => a[1].name.localeCompare(b[1].name, "pl"));
-  $("vehList").innerHTML = entries.map(([key, v]) => {
-    const label = vehicleLabel(key, v);
-    st.labels.set(label, key);
-    return `<option value="${esc(label)}"></option>`;
-  }).join("");
+  fillVehicleList();
   $("vehIn").addEventListener("change", () => {
     const key = findVehicle($("vehIn").value);
     if (key) { $("follow").checked = false; selectVehicle(key); }
@@ -114,6 +108,17 @@ async function init() {
   pollLive();
   setInterval(pollLive, 2000);
   setInterval(() => { if ($("phaseSel").value === "auto") loadView(true); }, 15000);
+}
+
+function fillVehicleList() {
+  const entries = Object.entries(st.specs).filter(([, v]) => v.name)
+    .sort((a, b) => a[1].name.localeCompare(b[1].name, "pl"));
+  st.labels.clear();
+  $("vehList").innerHTML = entries.map(([key, v]) => {
+    const label = vehicleLabel(key, v);
+    st.labels.set(label, key);
+    return `<option value="${esc(label)}"></option>`;
+  }).join("");
 }
 
 function currentPhase() {
@@ -267,6 +272,7 @@ function flightTime(v, d) {
 async function onDataUpdated(info) {
   const meta = await api("/api/meta");
   st.meta.maps = meta.maps;
+  try { st.specs = await api("/api/vehicles"); fillVehicleList(); } catch { /* zostają poprzednie */ }
   const cur = $("mapSel").value;
   $("mapSel").innerHTML = meta.maps.map((m) =>
     `<option value="${m.name}">${esc(m.display)}${m.has_heatmap ? "" : " (brak danych)"}</option>`).join("");
@@ -277,7 +283,9 @@ async function onDataUpdated(info) {
   const maps = info && info.maps ? info.maps.slice(0, 4).join(", ") + (info.maps.length > 4 ? "…" : "") : "";
   const k = info && info.battles !== undefined ? info.battles : 1;
   const src = info && info.source === "import" ? " z importu" : "";
-  n.textContent = `Heatmapy zaktualizowane${src}: +${k} ${battlesWord(k)}${maps ? ` (${maps})` : ""}`;
+  n.textContent = info && info.source === "extract"
+    ? "Zaktualizowano mapy i pojazdy z plików gry"
+    : `Heatmapy zaktualizowane${src}: +${k} ${battlesWord(k)}${maps ? ` (${maps})` : ""}`;
   n.hidden = false;
   clearTimeout(onDataUpdated.t);
   onDataUpdated.t = setTimeout(() => (n.hidden = true), 15000);

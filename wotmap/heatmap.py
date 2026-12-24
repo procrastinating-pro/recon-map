@@ -18,7 +18,6 @@ pokazują "gdzie zwykle się ich wykrywa". Dla celów arty to właściwie to sam
 
 from __future__ import annotations
 
-import fcntl
 import json
 import math
 import os
@@ -33,6 +32,7 @@ import numpy as np
 
 from .classes import CLASSES
 from .config import Config
+from .oscompat import lock, replace, unlock
 from .replay import Hit, Replay, ReplayError, read_battle, read_header
 
 FORMAT = 3          # zmiana układu danych = pełna przebudowa (wot.sh robi to sam)
@@ -77,7 +77,7 @@ class MapGrid:
             np.savez_compressed(f, data=self.data, bounds=np.array(self.bounds), battles=self.battles,
                                 counts=self.counts, arrive=self.arrive, arrive_n=self.arrive_n,
                                 hit_dist=self.hit_dist, format=np.array(FORMAT))
-        os.replace(tmp, path)
+        replace(tmp, path)
 
     @classmethod
     def load(cls, name: str, path: Path) -> "MapGrid":
@@ -95,7 +95,7 @@ class MapGrid:
 def format_ok(cfg: Config) -> bool:
     """Czy heatmapy na dysku mają aktualny układ (inaczej trzeba pełnej przebudowy)."""
     marker = cfg.heatmaps_dir / ".format"
-    return marker.exists() and marker.read_text().strip() == str(FORMAT)
+    return marker.exists() and marker.read_text(encoding="utf-8").strip() == str(FORMAT)
 
 
 def replay_sources(cfg: Config) -> list[Path]:
@@ -119,11 +119,11 @@ def build_lock(cfg: Config):
     """Serwer (auto-update) i `import`/`build` z terminala nie mogą pisać naraz."""
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     with (cfg.data_dir / ".build.lock").open("w") as f:
-        fcntl.flock(f, fcntl.LOCK_EX)
+        lock(f)
         try:
             yield
         finally:
-            fcntl.flock(f, fcntl.LOCK_UN)
+            unlock(f)
 
 
 def _phase(t: float, cfg: Config) -> int:
@@ -328,11 +328,11 @@ def build(replay_files: list[Path], cfg: Config, append: bool = False, log=print
 
 
 def _build(replay_files, cfg, append, log, source) -> dict:
-    classes = json.loads(cfg.classes_file.read_text())
-    names = json.loads(cfg.names_file.read_text()) if cfg.names_file.exists() else {}
+    classes = json.loads(cfg.classes_file.read_text(encoding="utf-8"))
+    names = json.loads(cfg.names_file.read_text(encoding="utf-8")) if cfg.names_file.exists() else {}
     seen_file = cfg.data_dir / "vehicle_seen.json"
     # jak często dany pojazd trafia się w bitwach (do macierzy starć: typowi przeciwnicy)
-    seen: dict[str, int] = json.loads(seen_file.read_text()) if append and seen_file.exists() else {}
+    seen: dict[str, int] = json.loads(seen_file.read_text(encoding="utf-8")) if append and seen_file.exists() else {}
     grids: dict[str, MapGrid] = {}
     used = skipped = no_pos = hits = 0
     maps_used: list[str] = []
@@ -358,7 +358,7 @@ def _build(replay_files, cfg, append, log, source) -> dict:
                 grids[name] = MapGrid.load(name, hm)
             else:
                 if meta.exists():
-                    bounds = json.loads(meta.read_text())["bounds"]
+                    bounds = json.loads(meta.read_text(encoding="utf-8"))["bounds"]
                 else:
                     bounds = _fallback_bounds(tracks)
                     log(f"  UWAGA: brak meta dla {name}, granice zgadnięte: {bounds}")
@@ -380,18 +380,18 @@ def _build(replay_files, cfg, append, log, source) -> dict:
         for old in cfg.heatmaps_dir.glob("*.npz"):
             if old.stem not in grids:
                 old.unlink()
-        (cfg.heatmaps_dir / ".format").write_text(str(FORMAT))
+        (cfg.heatmaps_dir / ".format").write_text(str(FORMAT), encoding="utf-8")
     cfg.names_file.parent.mkdir(parents=True, exist_ok=True)
-    cfg.names_file.write_text(json.dumps(names, indent=1, ensure_ascii=False))
-    seen_file.write_text(json.dumps(seen, sort_keys=True))
+    cfg.names_file.write_text(json.dumps(names, indent=1, ensure_ascii=False), encoding="utf-8")
+    seen_file.write_text(json.dumps(seen, sort_keys=True), encoding="utf-8")
 
     summary = {"time": time.time(), "battles": used, "maps": sorted(set(maps_used)),
                "source": source, "full": not append}
     if used or not append:
         # serwer patrzy na ten plik: po zmianie przeładowuje heatmapy i pokazuje komunikat
         tmp = cfg.build_stamp.with_suffix(".tmp")
-        tmp.write_text(json.dumps(summary, ensure_ascii=False))
-        os.replace(tmp, cfg.build_stamp)
+        tmp.write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
+        replace(tmp, cfg.build_stamp)
 
     log(f"Użyte replaye: {used}, błędne: {skipped}, bez pozycji: {no_pos}, mapy: {len(grids)}, "
         f"trafienia z pozycją strzelca: {hits} ({time.time() - started:.1f} s)")

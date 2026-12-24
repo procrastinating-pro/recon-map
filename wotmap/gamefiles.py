@@ -540,11 +540,11 @@ def extract_all(game_dir: Path, data_dir: Path, log=print) -> None:
     if not classes:
         log("UWAGA: nie znaleziono list.xml – klasy pojazdów nieznane")
     data_dir.mkdir(parents=True, exist_ok=True)
-    (data_dir / "vehicle_classes.json").write_text(json.dumps(classes, indent=0, sort_keys=True))
-    (data_dir / "vehicle_ids.json").write_text(json.dumps({str(k): v for k, v in sorted(ids.items())}, indent=0))
+    (data_dir / "vehicle_classes.json").write_text(json.dumps(classes, indent=0, sort_keys=True), encoding="utf-8")
+    (data_dir / "vehicle_ids.json").write_text(json.dumps({str(k): v for k, v in sorted(ids.items())}, indent=0), encoding="utf-8")
     log(f"Klasy pojazdów: {len(classes)}, identyfikatory: {len(ids)}")
     specs = extract_specs(gf, classes, log)
-    (data_dir / "vehicle_specs.json").write_text(json.dumps(specs, ensure_ascii=False, sort_keys=True, indent=0))
+    (data_dir / "vehicle_specs.json").write_text(json.dumps(specs, ensure_ascii=False, sort_keys=True, indent=0), encoding="utf-8")
 
     maps_dir = data_dir / "maps"
     ok = terrains = 0
@@ -580,8 +580,8 @@ def extract_all(game_dir: Path, data_dir: Path, log=print) -> None:
                 meta["obstacles"] = obs[1]
             np.savez_compressed(mdir / "terrain.npz", h_dm=to_dm(h), origin=np.array([x0, z0, step]), **extra)
             terrains += 1
-        (mdir / "meta.json").write_text(json.dumps(meta, indent=1))
+        (mdir / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
         ok += 1
     gf.close()
-    (data_dir / ".extract_version").write_text(str(EXTRACT_VERSION))
+    (data_dir / ".extract_version").write_text(str(EXTRACT_VERSION), encoding="utf-8")
     log(f"Mapy: {ok}, z ukształtowaniem terenu: {terrains}")

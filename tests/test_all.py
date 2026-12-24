@@ -168,7 +168,7 @@ def test_live_from_game_log(tmp_path, replay_file):
 
     # stary, pusty temp.wotreplay nie przeszkadza; mapa z logu od razu
     (tmp_path / "replays" / "temp.wotreplay").write_bytes(b"")
-    with log.open("a") as f:
+    with log.open("a", encoding="utf-8") as f:
         f.write(LOG_LOAD + "[2026-12-23 07:07:44.000] niedokończona linia")
     w.poll_once()
     s = w.state
@@ -182,7 +182,7 @@ def test_live_from_game_log(tmp_path, replay_file):
     s = w.state
     assert s["team"] == 1 and s["vehicle_class"] == MT and s["source"] == "replay" and s["started"] == started
 
-    with log.open("a") as f:
+    with log.open("a", encoding="utf-8") as f:
         f.write("\n" + LOG_BACK)
     w.poll_once()
     assert w.state["status"] == "idle" and w.state["last"]["map"] == "19_monastery"
@@ -260,13 +260,13 @@ def test_live_vehicle_from_log(tmp_path):
     classes = {"germany:G49_G_Panther": SPG}
     w = LiveWatcher(tmp_path, classes, vehicle_ids={8977: "germany:G49_G_Panther"})
     w.poll_once()
-    with log.open("a") as f:
+    with log.open("a", encoding="utf-8") as f:
         f.write(LOG_TIPS + LOG_LOAD)  # w prawdziwym logu podpowiedź bywa przed ładowaniem mapy
     w.poll_once()
     s = w.state
     assert s["map"] == "19_monastery" and s["vehicle"] == "germany:G49_G_Panther" and s["vehicle_class"] == SPG
     assert s["team"] is None
-    with log.open("a") as f:
+    with log.open("a", encoding="utf-8") as f:
         f.write(LOG_BACK)
     w.poll_once()
     assert w.state["status"] == "idle" and w._log_vehicle is None
@@ -291,7 +291,7 @@ def test_live_team_from_spawn(tmp_path):
     temp = tmp_path / "replays" / "temp.wotreplay"
     version = (0x18, 0.0, b"\x07\x00\x00\x002.4.2.0")
     temp.write_bytes(_raw_stream([version, position_packet(0, 777, 0, 0, 0), position_packet(0, 555, 10, 350)]))
-    with log.open("a") as f:
+    with log.open("a", encoding="utf-8") as f:
         f.write(LOG_LOAD + "[2026-12-23 08:00:31.025] [INFO] [Main] [SCRIPT] [Avatar] [INIT_STEPS] "
                            "Avatar.set_playerVehicleID 777\n")
     w.poll_once()
@@ -351,7 +351,7 @@ def test_battle_end_callback(tmp_path):
     w = LiveWatcher(tmp_path, CLASSES, on_battle_end=lambda: ended.append(1))
     w.poll_once()
     assert w.state["status"] == "battle" and ended == []
-    with log.open("a") as f:
+    with log.open("a", encoding="utf-8") as f:
         f.write(LOG_BACK)
     w.poll_once()
     w.poll_once()
@@ -642,7 +642,7 @@ def test_live_state_has_roster(tmp_path):
     w.poll_once()
     (tmp_path / "replays" / "temp.wotreplay").write_bytes(
         _raw_stream([_arena_packet(), position_packet(1.0, 777, 0, -380)]))
-    with log.open("a") as f:
+    with log.open("a", encoding="utf-8") as f:
         f.write(LOG_LOAD + "[2026-12-23 08:00:31.025] [INFO] [Main] [SCRIPT] [Avatar] [INIT_STEPS] "
                            "Avatar.set_playerVehicleID 777\n")
     w.poll_once()
@@ -691,3 +691,110 @@ def test_arty_plan_cover(tmp_path, cfg):
     p1 = next(s for s in out["symbols"] if s.get("label") == "P1")
     assert p1["cover"] == 50 and p1["blocked"] == 50
     assert out["auto_reach"]["label"] == "P1" and out["no_enemy_arty"] is True
+
+
+def test_live_team_with_custom_position_format(tmp_path):
+    """position_packet/position_offset z config.toml działają też w trwającej bitwie."""
+    from wotmap.server import App
+    game = tmp_path / "game"
+    (game / "replays").mkdir(parents=True)
+    c = Config(game_dir=game, data_dir=tmp_path / "data", position_packet=0x0B, position_offset=12)
+    mdir = c.maps_dir / "19_monastery"
+    mdir.mkdir(parents=True)
+    (mdir / "meta.json").write_text(json.dumps({"bases": {"1": [[0, -400]], "2": [[0, 400]]}}))
+    payload = struct.pack("<III3f", 777, 0, 0, 20, 50, 380) + bytes(25)
+    (game / "replays" / "temp.wotreplay").write_bytes(_raw_stream([(0x0B, 1.0, payload)]))
+    (game / "game.log").write_text(LOG_HANGAR + LOG_LOAD + "Avatar.set_playerVehicleID 777\n")
+    w = App(c).watcher
+    w.poll_once()
+    assert w.state["team"] == 2 and w.state["spawn"] == [20.0, 380.0]
+
+
+def test_server_reloads_after_extract(tmp_path, cfg):
+    """Extract przy działającym serwerze: nowe pojazdy i teren bez restartu."""
+    from wotmap.server import App
+    cfg.game_dir = tmp_path
+    app = App(cfg)
+    assert app.terrain("19_monastery") is None and not app.updater.poll_stamp()
+
+    cfg.classes_file.write_text(json.dumps({**CLASSES, "usa:New": LT}))
+    cfg.vehicle_ids_file.write_text(json.dumps({"33": "usa:New"}))
+    cfg.specs_file.write_text(json.dumps({"usa:New": {"name": "New", "class": LT}}))
+    np.savez_compressed(cfg.maps_dir / "19_monastery" / "terrain.npz",
+                        h_dm=np.zeros((8, 8), np.int16), origin=np.array([-500.0, -500.0, 100.0]))
+    cfg.extract_stamp.write_text("3")
+
+    assert app.updater.poll_stamp() and app.updater.version == 1
+    assert app.updater.last["source"] == "extract"
+    assert "usa:New" in app.specs and app.watcher.classes["usa:New"] == LT
+    assert app.watcher.vehicle_ids == {33: "usa:New"} and app.watcher._tail.known_types == {33}
+    assert app.terrain("19_monastery") is not None
+    assert not app.updater.poll_stamp()
+
+
+def _fake_game(path):
+    (path / "res" / "packages").mkdir(parents=True)
+    (path / "replays").mkdir()
+    (path / "version.xml").write_text("<version.xml><version> v.2.4.2.2 #1018 </version></version.xml>")
+    return path
+
+
+def test_launcher_creates_config(tmp_path):
+    from wotmap import config
+    from wotmap.launcher import StartError, ensure_config, game_version
+    game = _fake_game(tmp_path / "Gry żółte" / "World_of_Tanks_EU")
+    path = tmp_path / "user" / "config.toml"
+    with pytest.raises(StartError):
+        ensure_config(path, tmp_path)          # to nie katalog gry
+    assert not path.exists()
+    ensure_config(path, game)
+    assert config.load(path).game_dir == game  # ścieżka przeżywa zapis i odczyt
+    assert game_version(game) == "v.2.4.2.2 #1018"
+
+
+def test_launcher_refresh(tmp_path, replay_file, monkeypatch):
+    """Pierwszy start: extract + pełna przebudowa. Kolejny: tylko nowe bitwy."""
+    import os
+    import shutil
+    from wotmap import gamefiles, launcher
+    c = Config(game_dir=_fake_game(tmp_path / "game"), data_dir=tmp_path / "data", grid=32)
+    calls = []
+
+    def fake_extract(game_dir, data_dir, log=print):
+        calls.append(1)
+        data_dir.mkdir(exist_ok=True)
+        c.classes_file.write_text(json.dumps(CLASSES))
+        c.vehicle_ids_file.write_text("{}")
+        c.specs_file.write_text("{}")
+        c.extract_stamp.write_text(str(gamefiles.EXTRACT_VERSION))
+
+    monkeypatch.setattr(gamefiles, "extract_all", fake_extract)
+    old = time.time() - 60
+    battle = c.live_replays_dir / "b1.wotreplay"
+    shutil.copy(replay_file, battle)
+    os.utime(battle, (old, old))
+    launcher.refresh(c)
+    launcher.refresh(c)
+    heat = c.heatmaps_dir / "19_monastery.npz"
+    assert calls == [1] and MapGrid.load("m", heat).battles.sum() == 1
+
+    write_replay(battle, {**HEADER, "dateTime": "inna bitwa"}, make_battle_packets())
+    os.utime(battle, (old, old))
+    launcher.refresh(c)
+    assert calls == [1] and MapGrid.load("m", heat).battles.sum() == 2
+
+    (c.game_dir / "version.xml").write_text("<version>v.2.5</version>")  # patch gry
+    launcher.refresh(c)
+    assert calls == [1, 1] and MapGrid.load("m", heat).battles.sum() == 2
+
+
+def test_open_shared_allows_delete(tmp_path):
+    """Gra musi móc usunąć i podmienić temp.wotreplay, gdy go czytamy (Windows)."""
+    from wotmap.oscompat import open_shared
+    path = tmp_path / "temp.wotreplay"
+    path.write_bytes(b"abc")
+    with open_shared(path) as f:
+        path.rename(tmp_path / "x.wotreplay")
+        assert f.read() == b"abc"
+    with pytest.raises(FileNotFoundError):
+        open_shared(path)

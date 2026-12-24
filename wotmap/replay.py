@@ -25,6 +25,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .oscompat import open_shared
+
 BF_KEY = bytes.fromhex("DE72BEA0DE04BEB1DEFEBEEFDEADBEEF")
 REPLAY_MAGIC = 0x11343212
 
@@ -119,7 +121,7 @@ class Replay:
 
 def read_header(path: str | Path) -> Replay:
     path = Path(path)
-    with path.open("rb") as f:
+    with open_shared(path) as f:
         head = f.read(8)
         if len(head) < 8:
             raise ReplayError(f"{path.name}: plik za krótki")
@@ -310,7 +312,7 @@ def read_roster(packets, known_types=None, until_s: float = 30.0) -> list[Roster
 
 def live_roster(path: Path, known_types=None, max_bytes: int = 8 * 1024 * 1024) -> list[RosterEntry]:
     """Skład z trwającego nagrania: to samo, co gra pokazuje na ekranie ładowania i w panelach drużyn."""
-    with Path(path).open("rb") as f:
+    with open_shared(path) as f:
         data = f.read(max_bytes)
     if len(data) < 12 or struct.unpack_from("<I", data)[0] == REPLAY_MAGIC:
         return []
@@ -326,9 +328,12 @@ class LiveTail:
 
     READ_MAX = 32 * 1024 * 1024
 
-    def __init__(self, path: Path, known_types=None):
+    def __init__(self, path: Path, known_types=None, packet_type: int = POSITION_PACKET,
+                 offset: int = POSITION_OFFSET):
         self.path = Path(path)
         self.known_types = known_types
+        self.packet_type = packet_type
+        self.offset = offset
         self.reset()
 
     def reset(self) -> None:
@@ -354,7 +359,7 @@ class LiveTail:
         if st.st_size <= self._off:
             self.pos = self._last if track else None
             return st.st_size > 0
-        with self.path.open("rb") as f:
+        with open_shared(self.path) as f:
             if self._off == 0:
                 head = f.read(4)
                 if len(head) < 4 or struct.unpack("<I", head)[0] == REPLAY_MAGIC:
@@ -364,16 +369,16 @@ class LiveTail:
                 f.seek(self._off)
             data = f.read(min(st.st_size - self._off, self.READ_MAX))
         off, n = 0, len(data)
-        need = POSITION_OFFSET + 12
+        need = self.offset + 12
         while off + 12 <= n:
             size, ptype, clock = struct.unpack_from("<IIf", data, off)
             if off + 12 + size > n:
                 break
             payload = data[off + 12: off + 12 + size]
             off += 12 + size
-            if ptype == POSITION_PACKET and vehicle_id is not None and len(payload) >= need:
+            if ptype == self.packet_type and vehicle_id is not None and len(payload) >= need:
                 if struct.unpack_from("<I", payload, 0)[0] == vehicle_id:
-                    p = _position(payload, POSITION_OFFSET)
+                    p = _position(payload, self.offset)
                     if p is not None:
                         if self.start is None:
                             self.start = (p[0], p[2])

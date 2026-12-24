@@ -7,7 +7,8 @@ Po powrocie do garażu (sygnał z LiveWatcher) oraz co minutę na wszelki wypade
 3. podbija `version`, po czym strona sama przeładowuje widok.
 
 Każdy build (też `./wot.sh import` z terminala) zapisuje data/.last_build;
-serwer patrzy na ten plik, więc import działa bez restartu.
+serwer patrzy na ten plik, więc import działa bez restartu. Tak samo `extract`
+zapisuje data/.extract_version, po czym serwer wczytuje nowe pojazdy i teren.
 """
 
 from __future__ import annotations
@@ -37,40 +38,50 @@ def file_md5(path: Path) -> str:
 
 
 class AutoUpdater(threading.Thread):
-    def __init__(self, cfg: Config, on_update=None, log=print):
+    def __init__(self, cfg: Config, on_update=None, log=print, on_extract=None):
         super().__init__(daemon=True)
         self.cfg = cfg
         self.archive = cfg.archive_dir
         self.on_update = on_update
+        self.on_extract = on_extract
         self.log = log
         self.version = 0
         self.last: dict = {}
         self._wake = threading.Event()
         self._seen: dict[Path, tuple[float, int]] = {}  # plik -> (mtime, rozmiar) już obsłużony
         self._lock = threading.Lock()
-        self._stamp = self._stamp_mtime()
+        self._stamp = self._mtime(cfg.build_stamp)
+        self._extract_stamp = self._mtime(cfg.extract_stamp)
 
-    def _stamp_mtime(self) -> float:
+    @staticmethod
+    def _mtime(path: Path) -> float:
         try:
-            return self.cfg.build_stamp.stat().st_mtime
+            return path.stat().st_mtime
         except FileNotFoundError:
             return 0.0
 
     def poll_stamp(self) -> bool:
-        """Heatmapy zmieniły się na dysku (nasz build albo import) → odśwież serwer i stronę."""
-        mtime = self._stamp_mtime()
-        if mtime == self._stamp:
+        """Dane zmieniły się na dysku (nasz build, import albo extract) → odśwież serwer i stronę."""
+        built, extracted = self._mtime(self.cfg.build_stamp), self._mtime(self.cfg.extract_stamp)
+        new_build, new_extract = built != self._stamp, extracted != self._extract_stamp
+        if not new_build and not new_extract:
             return False
-        self._stamp = mtime
-        try:
-            info = json.loads(self.cfg.build_stamp.read_text())
-        except (OSError, ValueError):
-            info = {}
-        self.version += 1
+        if new_extract:
+            if self.on_extract:
+                self.on_extract()  # wyjątek = spróbujemy ponownie przy następnym sprawdzeniu
+            self._extract_stamp = extracted
+        self._stamp = built
+        info = {"source": "extract"}
+        if new_build:
+            try:
+                info = json.loads(self.cfg.build_stamp.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                info = {}
         self.last = {"time": info.get("time", time.time()), "battles": info.get("battles", 0),
                      "maps": info.get("maps", []), "source": info.get("source", "")}
         if self.on_update:
             self.on_update()
+        self.version += 1  # dopiero teraz: strona nie może dostać nowej wersji ze starymi danymi
         return True
 
     def notify_battle_end(self) -> None:
@@ -111,6 +122,11 @@ class AutoUpdater(threading.Thread):
             self._seen[path] = sig
         return new, pending
 
+    def archive_new(self) -> list[Path]:
+        """Tylko archiwizacja (przed pełną przebudową)."""
+        with self._lock:
+            return self._new_replays()[0]
+
     # ---------- aktualizacja ----------
 
     def check(self) -> list[Path]:
@@ -121,7 +137,7 @@ class AutoUpdater(threading.Thread):
             if not new:
                 return []
             if not self.cfg.classes_file.exists():
-                self.log("auto-update: brak danych z gry (uruchom ./wot.sh update)")
+                self.log("auto-update: brak danych z gry (uruchom program od nowa)")
                 return []
             build(new, self.cfg, append=True, log=lambda m: self.log(f"auto-update: {m}"), source="battle")
             self.poll_stamp()
@@ -145,7 +161,7 @@ class AutoUpdater(threading.Thread):
                     last_scan = time.monotonic()
                     self.check()
                 if self.poll_stamp():
-                    self.log(f"heatmapy przeładowane ({self.last.get('battles', 0)} bitew, "
+                    self.log(f"dane przeładowane ({self.last.get('battles', 0)} bitew, "
                              f"{self.last.get('source') or 'build'})")
             except Exception as exc:  # wątek nie może umrzeć po cichu
                 self.log(f"auto-update: błąd: {exc}")

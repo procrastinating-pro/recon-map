@@ -1,4 +1,4 @@
-"""CLI: python -m wotmap {locate,extract,inspect,build,serve}"""
+"""CLI: python -m wotmap {start,locate,extract,inspect,build,serve}"""
 
 from __future__ import annotations
 
@@ -15,6 +15,12 @@ def main(argv=None) -> int:
     ap.add_argument("--game-dir", type=Path, help="katalog gry (z WorldOfTanks.exe)")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    p_start = sub.add_parser("start", help="zrób wszystko: znajdź grę, odśwież dane, uruchom serwer i przeglądarkę")
+    p_start.add_argument("--game-dir", type=Path, default=argparse.SUPPRESS, help="katalog gry (z WorldOfTanks.exe)")
+    p_start.add_argument("--port", type=int)
+    p_start.add_argument("--lan", action="store_true", help="dostęp z telefonu w sieci lokalnej")
+    p_start.add_argument("--no-browser", action="store_true")
+    p_start.add_argument("--pause", action="store_true", help="po błędzie czekaj na Enter (skrót w menu)")
     sub.add_parser("locate", help="znajdź instalację WoT (Wine/Lutris/Steam/Bottles)")
     sub.add_parser("extract", help="wyciągnij mapy, minimapy i klasy pojazdów z plików gry")
     p_insp = sub.add_parser("inspect", help="pokaż nagłówek i typy pakietów replaya")
@@ -32,6 +38,13 @@ def main(argv=None) -> int:
     p_serve.add_argument("--port", type=int)
 
     args = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")  # konsola Windows bez polskich znaków
+    if args.cmd == "start":
+        from .launcher import run
+        return run(pause=args.pause, config=args.config, game_dir=args.game_dir, port=args.port,
+                   lan=args.lan, browser=not args.no_browser)
     cfg = config_mod.load(args.config)
     if args.game_dir:
         cfg.game_dir = args.game_dir.expanduser()
@@ -93,7 +106,7 @@ def main(argv=None) -> int:
     if args.cmd == "import":
         from .importer import import_replays
         if not cfg.classes_file.exists():
-            print("Brak danych z gry – najpierw ./wot.sh update", file=sys.stderr)
+            print("Brak danych z gry – najpierw uruchom program (start albo ./wot.sh)", file=sys.stderr)
             return 2
         missing = [p for p in args.paths if not p.expanduser().exists()]
         if missing:

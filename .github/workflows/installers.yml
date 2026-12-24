@@ -1,0 +1,75 @@
+name: Instalatory
+
+# Tag v* buduje instalatory, sprawdza je i dodaje do wydania. Ręcznie: tylko pliki do pobrania.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -qy nsis python3-pil python3-pip
+      - name: Tag zgodny z wersją w pyproject.toml
+        if: github.ref_type == 'tag'
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" pyproject.toml
+      - run: packaging/build_deb.sh
+      - run: packaging/build_windows.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalatory
+          path: dist/*
+          if-no-files-found: error
+
+  test-deb:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: instalatory}
+      - run: sudo apt-get update -q && sudo apt-get install -qy ./recon-map_*_all.deb
+      - run: |
+          mkdir -p game/res/packages game/replays
+          recon-map start --game-dir "$PWD/game" --no-browser &
+          curl -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8765/api/state
+
+  test-windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: instalatory}
+      - shell: pwsh
+        run: |
+          $setup = (Get-Item recon-map-*-setup.exe).FullName
+          $p = Start-Process $setup /S -Wait -PassThru
+          if ($p.ExitCode) { throw "instalator: $($p.ExitCode)" }
+          $dir = "$env:LOCALAPPDATA\Programs\recon-map"
+          New-Item -ItemType Directory -Force game\res\packages, game\replays | Out-Null
+          $app = Start-Process "$dir\python\python.exe" "-m wotmap start --no-browser --game-dir `"$PWD\game`"" -PassThru -NoNewWindow
+          curl.exe -sf --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8765/api/state
+          if ($LASTEXITCODE) { throw "serwer nie odpowiada" }
+          Stop-Process $app
+          Start-Sleep 2
+          Start-Process "$dir\uninstall.exe" /S -Wait
+          Start-Sleep 10
+          if (Test-Path "$dir\python") { throw "zostały pliki po odinstalowaniu" }
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [test-deb, test-windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: instalatory}
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release create "$GITHUB_REF_NAME" recon-map* --generate-notes

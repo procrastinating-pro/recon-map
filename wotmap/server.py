@@ -4,7 +4,6 @@ w przeglądarce na drugim monitorze albo na telefonie w tej samej sieci."""
 from __future__ import annotations
 
 import json
-import mimetypes
 
 import numpy as np
 import re
@@ -23,6 +22,9 @@ from .heatmap import PHASES, MapGrid
 from .autoupdate import AutoUpdater
 from .live import LiveWatcher
 
+# na stałe, bo mimetypes na Windowsie czyta rejestr, a tam .js/.css bywają zepsute
+CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+                 ".css": "text/css; charset=utf-8", ".png": "image/png"}
 WEB_DIR = Path(__file__).parent / "web"
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_\-]+$")
 
@@ -30,19 +32,33 @@ SAFE_NAME = re.compile(r"^[A-Za-z0-9_\-]+$")
 class App:
     def __init__(self, cfg: Config):
         self.cfg = cfg
-        self.classes = json.loads(cfg.classes_file.read_text()) if cfg.classes_file.exists() else {}
-        self.names = json.loads(cfg.names_file.read_text()) if cfg.names_file.exists() else {}
-        ids = json.loads(cfg.vehicle_ids_file.read_text()) if cfg.vehicle_ids_file.exists() else {}
-        self.specs = json.loads(cfg.specs_file.read_text()) if cfg.specs_file.exists() else {}
-        self.updater = AutoUpdater(cfg, on_update=self._data_changed,
+        self.names = json.loads(cfg.names_file.read_text(encoding="utf-8")) if cfg.names_file.exists() else {}
+        ids = self._load_vehicles()
+        self.updater = AutoUpdater(cfg, on_update=self._data_changed, on_extract=self._extract_changed,
                                    log=lambda m: print(time.strftime("%H:%M:%S"), m, flush=True))
-        self.watcher = LiveWatcher(cfg.game_dir, self.classes, self.names, {int(k): v for k, v in ids.items()},
-                                   cfg.maps_dir, on_battle_end=self.updater.notify_battle_end)
+        self.watcher = LiveWatcher(cfg.game_dir, self.classes, self.names, ids,
+                                   cfg.maps_dir, on_battle_end=self.updater.notify_battle_end,
+                                   position_packet=cfg.position_packet, position_offset=cfg.position_offset)
+
+    def _load_vehicles(self) -> dict[int, str]:
+        """Wczytuje klasy i parametry pojazdów; zwraca identyfikatory (dla LiveWatcher)."""
+        def read(path: Path) -> dict:
+            return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        classes, specs, ids = (read(p) for p in (self.cfg.classes_file, self.cfg.specs_file,
+                                                 self.cfg.vehicle_ids_file))
+        self.classes, self.specs = classes, specs
+        return {int(k): v for k, v in ids.items()}
+
+    def _extract_changed(self) -> None:
+        """Po `extract` (np. import po patchu gry): nowe pojazdy i teren bez restartu serwera."""
+        ids = self._load_vehicles()
+        self.watcher.update_vehicles(self.classes, ids)
+        App.terrain.cache_clear()
 
     def _data_changed(self) -> None:
         """Po auto-update: nowe nazwy map i świeże heatmapy bez restartu serwera."""
         if self.cfg.names_file.exists():
-            self.names.update(json.loads(self.cfg.names_file.read_text()))
+            self.names.update(json.loads(self.cfg.names_file.read_text(encoding="utf-8")))
         App.grid.cache_clear()
         App.map_view.cache_clear()
 
@@ -68,7 +84,7 @@ class App:
 
     def meta(self, name: str) -> dict:
         path = self.cfg.maps_dir / name / "meta.json"
-        return json.loads(path.read_text()) if path.exists() else {}
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
     @lru_cache(maxsize=16)
     def grid(self, name: str) -> MapGrid | None:
@@ -97,7 +113,7 @@ class App:
 
     def seen(self) -> dict:
         path = self.cfg.data_dir / "vehicle_seen.json"
-        return json.loads(path.read_text()) if path.exists() else {}
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
     def los(self, name: str, x: float, z: float, radius: float) -> dict:
         t = self.terrain(name)
@@ -176,7 +192,7 @@ def make_handler(app: App):
                 return self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
             body = path.read_bytes()
             self.send_response(HTTPStatus.OK)
-            self.send_header("Content-Type", mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+            self.send_header("Content-Type", CONTENT_TYPES.get(path.suffix, "application/octet-stream"))
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
@@ -262,16 +278,18 @@ def make_handler(app: App):
     return Handler
 
 
-def serve(cfg: Config, host: str = "127.0.0.1") -> None:
+def serve(cfg: Config, host: str = "127.0.0.1", on_ready=None) -> None:
     app = App(cfg)
+    httpd = ThreadingHTTPServer((host, cfg.port), make_handler(app))
     app.watcher.start()
     app.updater.start()  # auto-update po bitwie (gdy jest game_dir) + przeładowanie po imporcie
-    httpd = ThreadingHTTPServer((host, cfg.port), make_handler(app))
     live = (f"{cfg.game_dir}/game.log + replays/temp.wotreplay" if cfg.game_dir
             else "wyłączone (ustaw game_dir w config.toml)")
     print(f"Serwer: http://{host}:{cfg.port}\nWykrywanie bitwy: {live}", flush=True)
     if cfg.live_replays_dir:
         print("Auto-update heatmap po każdej bitwie: włączony", flush=True)
+    if on_ready:
+        on_ready()  # gniazdo już nasłuchuje
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -1,4 +1,4 @@
-"""Konfiguracja: config.toml w katalogu projektu (opcjonalny) + argumenty CLI."""
+"""Konfiguracja: config.toml w BASE_DIR (opcjonalny) + argumenty CLI."""
 
 from __future__ import annotations
 
@@ -8,13 +8,30 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 PROJECT_DIR = Path(__file__).resolve().parent.parent
+APP_NAME = "recon-map"
+
+
+def _base_dir() -> Path:
+    """Gdzie leżą config.toml i data/: katalog projektu, a po instalacji z pakietu
+    (tam nie ma pyproject.toml i nie wolno pisać) katalog użytkownika."""
+    if (PROJECT_DIR / "pyproject.toml").exists():
+        return PROJECT_DIR
+    if os.name == "nt":
+        root = os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local"
+    else:
+        root = os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share"
+    return Path(root) / APP_NAME
+
+
+BASE_DIR = _base_dir()
+CONFIG_FILE = BASE_DIR / "config.toml"
 
 
 @dataclass
 class Config:
     game_dir: Path | None = None
     replays_dirs: list[Path] = field(default_factory=list)
-    data_dir: Path = PROJECT_DIR / "data"
+    data_dir: Path = BASE_DIR / "data"
     port: int = 8765
     grid: int = 64
     # fazy bitwy w sekundach od startu (koniec odliczania)
@@ -58,6 +75,11 @@ class Config:
         return self.data_dir / ".last_build"
 
     @property
+    def extract_stamp(self) -> Path:
+        """Zapisywany na końcu `extract`: serwer przeładowuje wtedy dane z gry."""
+        return self.data_dir / ".extract_version"
+
+    @property
     def classes_file(self) -> Path:
         return self.data_dir / "vehicle_classes.json"
 
@@ -75,7 +97,7 @@ class Config:
 
 
 def load(path: Path | None = None) -> Config:
-    path = path or PROJECT_DIR / "config.toml"
+    path = path or CONFIG_FILE
     cfg = Config()
     if not path.exists():
         return cfg
@@ -88,7 +110,7 @@ def load(path: Path | None = None) -> Config:
         elif key == "replays_dirs":
             value = [Path(os.path.expanduser(v)) for v in value]
         elif key == "data_dir":
-            value = (PROJECT_DIR / os.path.expanduser(value)).resolve()
+            value = (BASE_DIR / os.path.expanduser(value)).resolve()
         setattr(cfg, key, value)
     return cfg
 
@@ -105,10 +127,34 @@ SEARCH_ROOTS = (
 )
 
 
+# na każdym dysku Windows
+WINDOWS_ROOTS = (
+    "Games",
+    "Program Files (x86)/Steam/steamapps/common",
+    "Program Files/Steam/steamapps/common",
+    "Steam/steamapps/common",
+    "SteamLibrary/steamapps/common",
+)
+
+
+def _search_roots() -> list:
+    if os.name != "nt":
+        return list(SEARCH_ROOTS)
+    drives = [Path(f"{c}:/") for c in "CDEFGHIJKLMNOPQRSTUVWXYZ"]
+    roots = []
+    for drive in drives:
+        try:
+            if drive.is_dir():
+                roots += [*drive.glob("World_of_Tanks*"), *(drive / r for r in WINDOWS_ROOTS)]
+        except OSError:  # np. pusty czytnik kart
+            continue
+    return roots
+
+
 def locate_game_dirs(max_depth: int = 7) -> list[Path]:
-    """Szuka WorldOfTanks.exe w typowych miejscach Wine/Lutris/Steam/Bottles."""
+    """Szuka WorldOfTanks.exe w typowych miejscach (Windows albo Wine/Lutris/Steam/Bottles)."""
     found = []
-    for root in SEARCH_ROOTS:
+    for root in _search_roots():
         root = Path(os.path.expanduser(root))
         if not root.is_dir():
             continue

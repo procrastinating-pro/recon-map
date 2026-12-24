@@ -236,7 +236,33 @@ Działa niezależnie od tego, czy grę uruchamiasz ze Steama, czy z launchera.
 
 Usługa startuje razem z sesją. Możesz ją wyłączyć przez `./wot.sh autostart off`.
 
-## Instalacja
+## Instalatory
+
+Gotowe pliki są w [wydaniach](https://github.com/procrastinating-pro/recon-map/releases):
+
+| System | Plik | Instalacja |
+|---|---|---|
+| Debian 12+, Ubuntu 24.04+ | `recon-map_<wersja>_all.deb` | `sudo apt install ./recon-map_<wersja>_all.deb` |
+| Windows 10/11 (64-bit) | `recon-map-<wersja>-setup.exe` | uruchom; nie wymaga administratora ani Pythona |
+
+Potem uruchom **Recon Map** z menu (na Debianie też polecenie `recon-map`). Program sam znajduje grę,
+wyciąga z niej dane (pierwszy raz i po patchu trwa to dłużej), dokłada nowe replaye, uruchamia serwer
+i otwiera przeglądarkę. Jeśli nie znajdzie gry, zapyta o katalog. Zamknięcie okna kończy program.
+
+- Dane i `config.toml`: `~/.local/share/recon-map/` albo `%LOCALAPPDATA%\recon-map\`.
+  Odinstalowanie ich nie usuwa.
+- Import: `recon-map import <pliki lub foldery>`, na Windowsie
+  `%LOCALAPPDATA%\Programs\recon-map\recon-map.cmd import <pliki lub foldery>`.
+- Telefon w sieci lokalnej: `recon-map start --lan`.
+- Instalator Windows nie jest podpisany cyfrowo, więc SmartScreen może ostrzec:
+  „Więcej informacji” → „Uruchom mimo to”.
+- Autostart razem z grą jest na razie tylko w `wot.sh`.
+
+Budowanie na Linuksie (wynik w `dist/`): `packaging/build_deb.sh` i `packaging/build_windows.sh`
+(wymaga `nsis`, `curl`, `unzip`, `pip`, Pillow). Wydanie: podnieś `version` w `pyproject.toml`
+i wypchnij tag `v<wersja>`; GitHub Actions zbuduje, sprawdzi i opublikuje oba pliki.
+
+## Instalacja z kodu
 
 ```bash
 python3 -m venv --system-site-packages .venv
@@ -311,4 +337,7 @@ wotmap/live.py        wykrywanie bitwy z game.log i temp.wotreplay
 wotmap/autoupdate.py  dokładanie bitw po powrocie do garażu, przeładowanie po imporcie
 wotmap/importer.py    import replayów innych graczy
 wotmap/server.py      HTTP (stdlib) + wotmap/web/ (frontend)
+wotmap/launcher.py    `start` dla wersji z instalatora (odpowiednik wot.sh)
+wotmap/oscompat.py    różnice Linux/Windows
+packaging/            budowanie .deb i instalatora Windows
 ```

@@ -20,9 +20,17 @@ python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e '.[dev]
 ./wot.sh [start|stop|restart|status|logs|update [--force]]      # end-user launcher: refreshes data, runs server in background
 ```
 
-No linter is configured. `./wot.sh update` also runs `git pull` when there are no local changes to tracked files.
+No linter is configured. GitHub Actions runs the tests on every push to `main` and on pull requests (`.github/workflows/tests.yml`). `./wot.sh update` also runs `git pull` when there are no local changes to tracked files.
 
 `scripts/make_demo.py` generates a random demo map in `data-demo/` (separate from the real `data/`), for viewing the UI without the game. Serve it with `.venv/bin/python -m wotmap --config data-demo/config.toml serve` (port 8766).
+
+## Packaging
+
+- `packaging/build_deb.sh` and `packaging/build_windows.sh` (NSIS plus embedded Python; builds on Linux) write to `dist/`. Pushing a `v<version>` tag that matches `pyproject.toml` runs `.github/workflows/installers.yml`, which builds, smoke-tests on both systems and publishes a release.
+- Installed copies run `wotmap start` (`launcher.py`), the cross-platform counterpart of `wot.sh start`; keep the refresh logic of the two in step.
+- `config.BASE_DIR` is the checkout when `pyproject.toml` sits next to the package, otherwise a per-user directory. Never write next to the code.
+- The code must run on Windows: pass `encoding="utf-8"` for text files, use `oscompat` for locking and replacing files, and open game files with `oscompat.open_shared` so the game can still delete `temp.wotreplay`.
+- Dependencies are listed in three places: `pyproject.toml`, `packaging/requirements-windows.txt` and `Depends` in `build_deb.sh`.
 
 ## Hard constraint: game rules
 
@@ -43,7 +51,7 @@ The server runs two daemon threads:
 - `LiveWatcher` (`live.py`) polls `game.log` and `replays/temp.wotreplay` every second. During a battle the temp file is a raw packet stream with no JSON header or encryption, so `LiveTail` reads it incrementally. Team comes from the spawn position compared with the bases in `meta.json`.
 - `AutoUpdater` (`autoupdate.py`) is woken at battle end, archives the new replay and appends it to the heatmaps.
 
-**Reload signalling:** every build writes `data/.last_build`. `AutoUpdater` watches it, clears the `grid`/`map_view` caches and bumps `data_version`, and the page then reloads its view. This is how a terminal `import` reaches a running server without a restart. Classes, ids, specs and terrain are *not* refreshed this way, so after `extract` the server must be restarted.
+**Reload signalling:** every build writes `data/.last_build`. `AutoUpdater` watches it, clears the `grid`/`map_view` caches and bumps `data_version`, and the page then reloads its view. This is how a terminal `import` reaches a running server without a restart. `extract` likewise writes `data/.extract_version` last, which makes the server reload classes, ids, specs and terrain.
 
 **Frontend** (`wotmap/web/`): plain scripts sharing globals, loaded in the order `tactical.js`, `matrix.js`, `app.js`. `app.js` holds the `st` state, API calls and drawing. The server only serves top-level asset names matching `[a-z]+\.(js|css)`.
 
@@ -59,6 +67,6 @@ The server runs two daemon threads:
 
 ## Replay format
 
-The JSON header is stable, but packet types and offsets change with game patches (currently verified on client 2.4.2.2). If a build finds no positions, run `inspect` and adjust `position_packet` / `position_offset` (and `damage_method` for hits) in `config.toml`. Note that `LiveTail` uses the constants in `replay.py`, not the config.
+The JSON header is stable, but packet types and offsets change with game patches (currently verified on client 2.4.2.2). If a build finds no positions, run `inspect` and adjust `position_packet` / `position_offset` (and `damage_method` for hits) in `config.toml`. Live detection (`LiveTail`) uses the same two position settings.
 
 Tests use synthetic replays and packed XML from `tests/fakes.py`. They check the parser against the format as described here, not against the real client; a format change has to be verified with `inspect` on a real replay.

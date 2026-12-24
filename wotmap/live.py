@@ -19,7 +19,8 @@ import threading
 import time
 from pathlib import Path
 
-from .replay import LiveTail, ReplayError, read_header
+from .oscompat import open_shared
+from .replay import POSITION_OFFSET, POSITION_PACKET, LiveTail, ReplayError, read_header
 
 TEMP_NAME = "temp.wotreplay"
 LOG_NAME = "game.log"
@@ -41,7 +42,8 @@ def is_hangar(space: str) -> bool:
 class LiveWatcher(threading.Thread):
     def __init__(self, game_dir: Path | None, classes: dict[str, int],
                  names: dict[str, str] | None = None, vehicle_ids: dict[int, str] | None = None,
-                 maps_dir: Path | None = None, interval: float = 1.0, on_battle_end=None):
+                 maps_dir: Path | None = None, interval: float = 1.0, on_battle_end=None,
+                 position_packet: int = POSITION_PACKET, position_offset: int = POSITION_OFFSET):
         super().__init__(daemon=True)
         self.game_dir = Path(game_dir) if game_dir else None
         self.classes = classes
@@ -60,12 +62,21 @@ class LiveWatcher(threading.Thread):
         self._log_vid: int | None = None
         self._spawn_team: dict[tuple, int | None] = {}
         # trwające nagranie: skład, spawn, (opcjonalnie) Twoja pozycja
-        self._tail = LiveTail(self.game_dir / "replays" / TEMP_NAME, set(self.vehicle_ids) or None) \
+        self._tail = LiveTail(self.game_dir / "replays" / TEMP_NAME, set(self.vehicle_ids) or None,
+                              position_packet, position_offset) \
             if self.game_dir else None
         self.track_until = 0.0   # do kiedy klient prosi o Twoją bieżącą pozycję (opcja w panelu)
         # stan z temp.wotreplay
         self._replay_key: tuple | None = None
         self._replay_started: float | None = None
+
+    def update_vehicles(self, classes: dict[str, int], vehicle_ids: dict[int, str]) -> None:
+        """Nowe dane z gry (extract przy działającym serwerze)."""
+        self.classes = classes
+        self.vehicle_ids = vehicle_ids
+        self._spawn_team = {}  # bazy w meta.json też mogły się zmienić
+        if self._tail is not None:
+            self._tail.known_types = set(vehicle_ids) or None
 
     @property
     def state(self) -> dict:
@@ -97,7 +108,7 @@ class LiveWatcher(threading.Thread):
         else:
             start = self._log_pos
         if size > start:
-            with self.log_path.open("rb") as f:
+            with open_shared(self.log_path) as f:
                 f.seek(start)
                 chunk = f.read(size - start)
             end = chunk.rfind(b"\n")
@@ -158,7 +169,7 @@ class LiveWatcher(threading.Thread):
         if self.maps_dir is None:
             return {}
         try:
-            return json.loads((self.maps_dir / map_name / "meta.json").read_text()).get("bases", {})
+            return json.loads((self.maps_dir / map_name / "meta.json").read_text(encoding="utf-8")).get("bases", {})
         except (OSError, ValueError):
             return {}
 
