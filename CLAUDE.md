@@ -10,7 +10,7 @@ Code comments, docstrings, CLI/log output, UI text, README and commit messages a
 
 Update this section when something here changes; check `git log` and the releases page if it looks old.
 
-- **Released:** 0.3.0 (`.deb` and Windows installer): command-post look, weighting of the player's class by each vehicle's own tier (`FORMAT` 5), vehicle name and tier in the battle banner. `main` is ahead of it in docs and one unreleased UI fix: the artillery "shell does not reach" overlay (grey, striped, outlined; enemy-artillery cover drawn as an outline only).
+- **Released:** 0.3.1 (`.deb` and Windows installer), which adds to 0.3.0 only docs and a clearer artillery "shell does not reach" overlay (grey, striped, outlined; enemy-artillery cover drawn as an outline only). 0.3.0 brought the command-post look, weighting of the player's class by each vehicle's own tier (`FORMAT` 5), vehicle name and tier in the battle banner.
 - **Decision: no new map features for now, collect data first.** The local data has 96 battles on 41 maps (at most 5 on one map); maps become useful from about 30 battles each. Importing other players' replays is the fastest way there.
 - **Waiting for more data:** a won/lost filter or extra weight for wins. `won` is already stored per battle but unused, so this is a new weight function, not a format change.
 - **Open:**
