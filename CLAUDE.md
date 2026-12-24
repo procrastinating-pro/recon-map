@@ -22,7 +22,7 @@ python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e '.[dev]
 
 No linter is configured. `./wot.sh update` also runs `git pull` when there are no local changes to tracked files.
 
-**`scripts/make_demo.py` overwrites real data**: it writes to the configured `data_dir`, replaces `vehicle_classes.json` and does a full `build`, which deletes the heatmaps of all other maps. Don't run it on a checkout with real data in `data/`; `./wot.sh update --force` regenerates everything.
+`scripts/make_demo.py` generates a random demo map in `data-demo/` (separate from the real `data/`), for viewing the UI without the game. Serve it with `.venv/bin/python -m wotmap --config data-demo/config.toml serve` (port 8766).
 
 ## Hard constraint: game rules
 

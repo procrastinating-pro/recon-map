@@ -260,8 +260,14 @@ W grze: **Ustawienia → Ogólne → Nagrywanie replayów: „Wszystkie”** (pr
 .venv/bin/python -m wotmap serve --host 0.0.0.0   # podgląd z telefonu w LAN
 ```
 
-Podgląd bez gry: `.venv/bin/python scripts/make_demo.py && .venv/bin/python -m wotmap serve`
-(mapa „Demo”, dane losowe).
+Podgląd bez gry (mapa „Demo”, dane losowe, http://127.0.0.1:8766):
+
+```bash
+.venv/bin/python scripts/make_demo.py
+.venv/bin/python -m wotmap --config data-demo/config.toml serve
+```
+
+Demo ma osobny katalog `data-demo/`, więc nie rusza Twoich danych w `data/`.
 
 ## Gdy build nie widzi pozycji
 

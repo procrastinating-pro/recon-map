@@ -1,6 +1,7 @@
 """Generuje syntetyczną mapę "demo" z ~40 bitwami, żeby obejrzeć UI bez gry.
 
-    python scripts/make_demo.py && python -m wotmap serve
+    python scripts/make_demo.py && python -m wotmap --config data-demo/config.toml serve
+Wszystko trafia do data-demo/ (z własnym config.toml), więc prawdziwe data/ zostaje nietknięte.
 Dane są losowe – nic nie mówią o prawdziwych mapach."""
 
 import json
@@ -14,8 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PIL import Image, ImageDraw, ImageFilter  # noqa: E402
 
 from tests.fakes import position_packet, write_replay  # noqa: E402
-from wotmap.config import load  # noqa: E402
+from wotmap.config import PROJECT_DIR, load  # noqa: E402
 from wotmap.heatmap import build  # noqa: E402
+
+DEMO_DIR = PROJECT_DIR / "data-demo"
+DEMO_PORT = 8766  # inny niż domyślny: zwykły serwer może działać obok
 
 CLS = {"demo:LT": 0, "demo:MT": 1, "demo:HT": 2, "demo:TD": 3, "demo:SPG": 4}
 # punkty "zainteresowania" dla drużyny 1 (spawn na południowym zachodzie); drużyna 2 = lustro
@@ -25,7 +29,10 @@ LINEUP = [0, 1, 1, 1, 2, 2, 2, 3, 3, 4]  # skład 10 pojazdów
 
 
 def main():
-    cfg = load()
+    DEMO_DIR.mkdir(exist_ok=True)
+    demo_config = DEMO_DIR / "config.toml"
+    demo_config.write_text(f'data_dir = "{DEMO_DIR.name}"\nport = {DEMO_PORT}\n', encoding="utf-8")
+    cfg = load(demo_config)
     rng = random.Random(7)
     mdir = cfg.maps_dir / "demo"
     mdir.mkdir(parents=True, exist_ok=True)
@@ -40,7 +47,6 @@ def main():
         d.ellipse((x - r, y - r, x + r, y + r), fill=(rng.randint(40, 90), rng.randint(70, 110), 50))
     d.line((0, 300, 512, 220), fill=(90, 110, 140), width=18)
     img.filter(ImageFilter.GaussianBlur(4)).save(mdir / "minimap.png")
-    cfg.data_dir.mkdir(exist_ok=True)
     cfg.classes_file.write_text(json.dumps(CLS))
 
     tmp = Path(tempfile.mkdtemp())
