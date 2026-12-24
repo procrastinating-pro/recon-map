@@ -11,6 +11,25 @@ i wyświetlane w przeglądarce (drugi monitor / telefon). Aplikacja sama wykrywa
 > bo należą do Wargaming. Używasz na własną odpowiedzialność; zasady gry opisuje sekcja
 > [Zgodność z zasadami gry](#zgodność-z-zasadami-gry).
 
+## Co z tego masz jako gracz
+
+Ładuje się bitwa, a Ty zastanawiasz się, gdzie jechać? Recon Map sam rozpoznaje mapę, Twój czołg
+i spawn, i pokazuje na drugim monitorze albo telefonie, co na tej mapie działało we wcześniejszych bitwach.
+
+- **Dokąd jechać:** do trzech najlepszych pozycji dla Twojej klasy.
+- **Czy zdążysz:** Twój typowy czas dojazdu i najwcześniejszy typowy czas wroga.
+- **Czego się spodziewać:** gdzie zwykle stoją wrogowie, skąd strzelają TD i gdzie najczęściej ginie Twoja klasa.
+- **Gdzie się schować:** miejsca osłonięte przed artą i stanowiska hull-down.
+- **W co strzelać:** Twój czołg przeciw każdemu przeciwnikowi z bitwy: przebicie, liczba strzałów, wykrycie, DPM.
+- **Grasz artą?** Najczęstsze cele oraz to, dokąd pocisk doleci, a gdzie zasłoni go budynek lub wzgórze.
+
+W trakcie bitwy nic nie klikasz, a po bitwie program sam dokłada ją do danych.
+**Nie pokazuje, gdzie wrogowie są teraz**, tylko gdzie zwykle bywali, jak poradnik do mapy.
+
+**Na początku mapa jest prawie pusta**, bo uczy się z Twoich replayów. Szybciej zapełni ją
+[import replayów innych graczy](#import-replayów-innych-graczy). Jak zacząć: [Instalatory](#instalatory),
+a w grze włącz nagrywanie replayów „Wszystkie”.
+
 ## Jak to wygląda
 
 ![Tiger II na Berlinie: najlepsze pozycje, typowe miejsca wrogów, plan na start i składy drużyn](docs/img/bitwa-ht.jpg)
@@ -36,6 +55,33 @@ i wyświetlane w przeglądarce (drugi monitor / telefon). Aplikacja sama wykrywa
 
 Mapy i statystyki są prawdziwe, bitwa i składy drużyn przykładowe. Widoczne na zrzutach minimapy należą do Wargaming.net.
 
+## Jak liczone są statystyki
+
+Wszystko pochodzi z replayów: Twoich i zaimportowanych. Mapa jest podzielona na siatkę 64 × 64 pola,
+a program zapisuje, co działo się w każdym polu, osobno dla klasy, spawnu i fazy bitwy.
+
+| Co widzisz | Jak to jest liczone |
+|---|---|
+| **Najlepsze pozycje (P1–P3)** | pół na pół: czas spędzony w danym miejscu i zadane stamtąd obrażenia. Czas czołgów, które zginęły, liczy się tylko w 25% |
+| **Gdzie są wrogowie** | ile czasu wrogowie tam spędzali, gdy byli wykryci (znaki ◇ i linie TD: tylko gdy stali w miejscu) |
+| **Gdzie ginie Twoja klasa** | miejsca zniszczenia czołgów Twojej klasy z Twojego spawnu |
+| **Czas dojazdu** | 20. percentyl, czyli mniej więcej co piąty czołg był tam tak szybko lub szybciej |
+| **„Zdążysz”** | Twoja klasa jest na miejscu co najmniej 5 s przed najwcześniejszym typowym wrogiem w promieniu 100 m |
+| **Osłona przed artą, hull-down, pole widzenia** | obliczone z rzeźby terenu; osłona i pole widzenia także z budynków |
+| **Macierz starć** | parametry czołgów z plików gry, w konfiguracji top |
+
+**Poziom czołgu:** im bliżej Twojego poziomu, tym mocniej coś się liczy: ten sam 100%, o jeden dalej 50%,
+o dwa 25%, dalej 10%. Dla Twojej klasy w Twojej drużynie liczy się poziom czołgu, dla reszty poziomy całej bitwy.
+
+**Ile temu ufać:** przy każdej warstwie jest **n**, czyli liczba czołgów w danych, a ⚠ oznacza, że to za mało.
+Sensownie robi się od około 30 bitew na mapę.
+
+**Czego statystyki nie mówią:**
+
+- To nie są szanse na wygraną. Wygrane i przegrane bitwy liczą się tak samo.
+- Wrogów widać w replayu tylko po wykryciu, więc ukryty TD albo arta mogą nie zostawić śladu.
+- Częsta pozycja nie zawsze jest dobra, zwłaszcza gdy danych jest mało.
+
 ## Warstwy
 
 | Twoja klasa | Warstwy |
@@ -43,8 +89,8 @@ Mapy i statystyki są prawdziwe, bitwa i składy drużyn przykładowe. Widoczne 
 | **SPG** | najczęstsze cele (wróg stoi w miejscu, ważone: HT/TD > MT > SPG > LT) · pozycje arty, która przeżywa i zadaje obrażenia · gdzie stoi wroga arta · gdzie ginie arta |
 | **LT / MT / HT / TD** | dobre pozycje dla Twojej klasy (przeżywalność + zadane obrażenia) · gdzie zwykle są wrogowie · linie wrogich TD · strefy ostrzału wrogiej arty · gdzie najczęściej ginie Twoja klasa |
 
-**Dobre pozycje** to w połowie czas spędzony tam przez czołgi, które przeżyły, a w połowie
-obrażenia zadane z tego miejsca (proporcję ustawia `damage_share` w `config.toml`).
+**Dobre pozycje** to w połowie czas spędzony tam przez czołgi (tych, które zginęły, z wagą `dead_weight`,
+domyślnie 0,25), a w połowie obrażenia zadane z tego miejsca (proporcję ustawia `damage_share` w `config.toml`).
 Obrażenia i zniszczenia pochodzą z trafień zapisanych w replayu (`Vehicle.onHealthChanged`:
 kto, kogo, ile HP). Strzał liczy się w miejscu strzelca, zniszczenie w miejscu ofiary.
 
