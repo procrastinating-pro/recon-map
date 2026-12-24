@@ -6,10 +6,35 @@ i wyświetlane w przeglądarce (drugi monitor / telefon). Aplikacja sama wykrywa
 
 > **Nieoficjalne narzędzie fanowskie.** Projekt nie jest związany z Wargaming.net, nie jest przez
 > nią wspierany ani zatwierdzony. „World of Tanks” i „Wargaming” to znaki towarowe Wargaming.net.
-> Repozytorium zawiera wyłącznie kod. Minimapy, mapy wysokości i parametry pojazdów program
+> Repozytorium zawiera kod i kilka zrzutów ekranu, a żadnych plików gry. Minimapy, mapy wysokości i parametry pojazdów program
 > wyciąga lokalnie z Twojej instalacji gry (`data/`, poza repo). Nie rozpowszechniaj ich,
 > bo należą do Wargaming. Używasz na własną odpowiedzialność; zasady gry opisuje sekcja
 > [Zgodność z zasadami gry](#zgodność-z-zasadami-gry).
+
+## Jak to wygląda
+
+![Tiger II na Berlinie: najlepsze pozycje, typowe miejsca wrogów, plan na start i składy drużyn](docs/img/bitwa-ht.jpg)
+
+*Ciężki czołg: najlepsze pozycje P1–P3, typowe miejsca wrogów, plan na start i składy drużyn.*
+
+![Macierz starć: przebicie, liczba strzałów, wykrycie i DPM przeciw każdemu przeciwnikowi](docs/img/macierz-starc.jpg)
+
+*Macierz starć: Twój czołg przeciw każdemu przeciwnikowi z bitwy.*
+
+<details>
+<summary>Więcej: widok dla arty i styl „Heatmapa”</summary>
+
+![Artyleria na Ensku: cele, pozycje i miejsca, do których pocisk nie doleci](docs/img/arta.jpg)
+
+*Arta: typowe cele, dobre pozycje i miejsca, do których pocisk nie doleci (biała kratka).*
+
+![Berlin w stylu Heatmapa](docs/img/heatmapa.jpg)
+
+*Ten sam Berlin w stylu „Heatmapa”.*
+
+</details>
+
+Mapy i statystyki są prawdziwe, bitwa i składy drużyn przykładowe. Widoczne na zrzutach minimapy należą do Wargaming.net.
 
 ## Warstwy
 
@@ -333,7 +358,8 @@ częstego typu pakietu i ustaw `position_packet` / `position_offset` w `config.t
 
 ## Licencja
 
-Kod: MIT (plik `LICENSE`). Licencja nie obejmuje plików gry ani danych z nich wyciągniętych.
+Kod: MIT (plik `LICENSE`). Licencja nie obejmuje plików gry, danych z nich wyciągniętych
+ani minimap widocznych na zrzutach ekranu.
 
 ## Struktura
 
