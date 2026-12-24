@@ -4,6 +4,9 @@ Heatmapy pozycji w **World of Tanks** dla każdej klasy (LT/MT/HT/TD/SPG), budow
 i wyświetlane w przeglądarce (drugi monitor / telefon). Aplikacja sama wykrywa trwającą bitwę
 (mapa, spawn, Twój czołg) i przełącza widok.
 
+❤️ **Podoba Ci się Recon Map?** Program jest darmowy. Jeśli chcesz wesprzeć jego rozwój, możesz
+[zostać sponsorem procrastinating-pro na GitHubie](https://github.com/sponsors/procrastinating-pro).
+
 > **Nieoficjalne narzędzie fanowskie.** Projekt nie jest związany z Wargaming.net, nie jest przez
 > nią wspierany ani zatwierdzony. „World of Tanks” i „Wargaming” to znaki towarowe Wargaming.net.
 > Repozytorium zawiera kod i kilka zrzutów ekranu, a żadnych plików gry. Minimapy, mapy wysokości i parametry pojazdów program
