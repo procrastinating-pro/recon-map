@@ -6,6 +6,19 @@ World of Tanks position heatmaps per vehicle class, built from replays and shown
 
 Code comments, docstrings, CLI/log output, UI text, README and commit messages are in Polish; keep it that way.
 
+## Current state (2026-12-24)
+
+Update this section when something here changes; check `git log` and the releases page if it looks old.
+
+- **Released:** 0.3.0 (`.deb` and Windows installer): command-post look, weighting of the player's class by each vehicle's own tier (`FORMAT` 5), vehicle name and tier in the battle banner. `main` is ahead of it only in docs.
+- **Decision: no new map features for now, collect data first.** The local data has 96 battles on 41 maps (at most 5 on one map); maps become useful from about 30 battles each. Importing other players' replays is the fastest way there.
+- **Waiting for more data:** a won/lost filter or extra weight for wins. `won` is already stored per battle but unused, so this is a new weight function, not a format change.
+- **Open:**
+  - The 0.3.0 release page still has only the auto-generated changelog link. The Polish notes are in `dist/opis-0.3.0/nowosci-0.3.0.md` (git-ignored, local only). `gh` is not installed, so they have to be pasted by hand or after `gh auth login`.
+  - The comment on `replays_dirs` in `config.example.toml` is outdated: `build` reads the archive, the imports and `replays_dirs`, not `<game_dir>/replays` by default.
+  - The new look has been checked in headless Firefox with simulated battles; the user has seen the banner in a real battle, but the clock and the rest are not confirmed.
+- **After a game patch:** check that new battles still get added (see "Replay format").
+
 ## Commands
 
 ```bash
@@ -38,7 +51,7 @@ No linter is configured. GitHub Actions runs the tests on Ubuntu and Windows wit
 
 The README's "Zgodność z zasadami gry" section limits what the program may do. It only reads files the game writes itself: no process memory, no client modification, no in-game overlay. From a battle in progress (`temp.wotreplay`) it may use only the map, own team and vehicle, both teams' rosters, and the **player's own** position. `LiveTail` in `replay.py` deliberately discards other vehicles' positions; never add live tracking of others.
 
-Files extracted from the game (`data/`) belong to Wargaming and must not enter the repo.
+Files extracted from the game (`data/`) belong to Wargaming and must not enter the repo. The only exception is the README screenshots in `docs/img/`, which show minimaps and were added at the owner's request; use invented rosters in new ones, never real nicknames.
 
 ## Architecture
 
