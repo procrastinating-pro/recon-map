@@ -94,10 +94,11 @@ class App:
         return BattleStore.load(name, path) if path.exists() else None
 
     @lru_cache(maxsize=16)
-    def grid(self, name: str, tier: int = 0) -> MapGrid | None:
-        """Heatmapa mapy; `tier` = waga bitew według poziomu Twojego czołgu (0 = wszystkie równo)."""
+    def grid(self, name: str, tier: int = 0, me: int | None = None, team: int | None = None) -> MapGrid | None:
+        """Heatmapa mapy; `tier` = wagi bitew i czołgów Twojej klasy według poziomu Twojego czołgu
+        (0 = wszystkie równo, wtedy `me` i `team` nie mają znaczenia)."""
         store = self.store(name)
-        return store.for_tier(tier) if store else None
+        return store.for_tier(tier, me, team) if store else None
 
     @lru_cache(maxsize=16)
     def terrain(self, name: str) -> Terrain | None:
@@ -152,7 +153,7 @@ class App:
                  vehicle: str = "", enemy_spg: str | None = None, tier_weight: bool = True) -> dict:
         """`enemy_spg`: None = skład nieznany, "" = w bitwie nie ma wrogiej arty, inaczej tagi po przecinku."""
         meta = self.meta(name)
-        grid = self.grid(name, tier if tier_weight else 0)
+        grid = self.grid(name, tier, me, team) if tier_weight and tier else self.grid(name)
         view = {
             "name": name,
             "display": self.names.get(name, name),

@@ -352,9 +352,12 @@ function renderLayerList() {
 function tierText(t) {
   if (!t) return "";
   const lvl = TIERS[t.tier] || t.tier;
-  if (t.same === t.battles) return `Wszystkie z Twojego poziomu (${lvl}). `;
-  return t.same ? `Z Twojego poziomu (${lvl}): ${t.same}, pozostałe liczą się słabiej. `
-                : `Żadna nie jest z Twojego poziomu (${lvl}), traktuj orientacyjnie. `;
+  const cls = st.meta.classes[$("clsSel").value];
+  const own = t.vehicles ? `Czołgi ${cls ? cls.short : ""} z poziomu ${lvl}: ${t.vehicles_same} z ${t.vehicles}` +
+    `${t.vehicles_same < t.vehicles ? ", pozostałe liczą się słabiej" : ""}. ` : "";
+  if (t.same === t.battles) return `Wszystkie z Twojego poziomu (${lvl}). ${own}`;
+  return own + (t.same ? `Bitwy z Twojego poziomu (${lvl}): ${t.same}, pozostałe liczą się słabiej. `
+                : `Żadna nie jest z Twojego poziomu (${lvl}), traktuj orientacyjnie. `);
 }
 
 function phaseLabel(p) {
@@ -510,10 +513,10 @@ function drawGrid() {
     haloText(ROWS[i], 16, (i + 0.5) * step, "#d6dfc8", 13);
     haloText(COLS[i], (i + 0.5) * step, S - 16, "#d6dfc8", 13);
   }
+  ctx.save();
   ctx.restore();
 }
 
-  ctx.save();
 function drawPoints() {
   const v = st.view, own = $("teamSel").value, S = canvas.width;
   const color = (team) => (team === own ? FRIEND : HOSTILE);
@@ -696,9 +699,6 @@ function onHover(e) {
   hover.style.left = `${e.clientX - br.left + 14}px`;
   hover.style.top = `${e.clientY - br.top + 14}px`;
   hover.style.display = "block";
-}
-
-// ---------- plan na start i skład bitwy ----------
   // przy prawym i dolnym brzegu podpowiedź przechodzi na drugą stronę kursora
   const cx = e.clientX - br.left, cy = e.clientY - br.top;
   if (cx + 14 + hover.offsetWidth > br.width) hover.style.left = `${Math.max(0, cx - 14 - hover.offsetWidth)}px`;
@@ -706,6 +706,9 @@ function onHover(e) {
   $("crossX").style.left = `${(cx / br.width) * 100}%`;
   $("crossY").style.top = `${(cy / br.height) * 100}%`;
   $("crossX").style.display = $("crossY").style.display = "block";
+}
+
+// ---------- plan na start i skład bitwy ----------
 function fmtS(t) {
   return t === null || t === undefined ? "?" : `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
 }

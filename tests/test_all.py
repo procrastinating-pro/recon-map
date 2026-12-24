@@ -852,6 +852,52 @@ def test_battle_store_weights(tmp_path, replay_file, cfg):
     assert np.allclose(only.for_tier(10).data, a.data)  # same dalekie bitwy = bez zmian
 
 
+def test_vehicle_tier_weights(tmp_path, cfg):
+    """Czołgi Twojej klasy ważą według własnego poziomu, reszta według poziomów bitwy."""
+    from wotmap.battles import BattleStore
+    s = BattleStore("m", [-500, -500, 500, 500], 32)
+    rest, t6, t8 = s.empty(), s.empty(), s.empty()
+    rest.battles[0] = 1
+    for g, col in ((t6, 6), (t8, 8)):
+        for team in (0, 1):
+            for cls in (MT, HT):
+                g.data[0, team, cls, 0, 5, col] = 10
+                g.arrive[team, cls, 3, 5, col] = 1
+                g.counts[team, cls] = g.arrive_n[team, cls] = 1
+    s.add(rest, {"tier_min": 6, "tier_max": 8}, {6: t6, 8: t8})
+    s.save(tmp_path / "m.npz")
+    s = BattleStore.load("m", tmp_path / "m.npz")
+    assert s.parts == [(0, 0), (0, 6), (0, 8)] and len(s) == 1
+    g = s.for_tier(8, HT, 1)
+    assert g.data[0, 0, HT, 0, 5, [6, 8]].tolist() == [2.5, 10]        # moja klasa i drużyna: VI = ćwierć
+    assert g.arrive[0, HT, 3, 5, [6, 8]].tolist() == [0.25, 1]
+    for team, cls in ((0, MT), (1, HT), (1, MT)):                       # reszta: cała bitwa w pełni
+        assert g.data[0, team, cls, 0, 5, [6, 8]].tolist() == [10, 10]
+        assert g.arrive[team, cls, 3, 5, [6, 8]].tolist() == [1, 1]
+    assert g.counts[0, HT] == 2 and g.battles.tolist() == [1, 0]
+    assert g.counts_eff[0, HT] == pytest.approx(1.25 ** 2 / (1 + 0.25 ** 2)) and g.counts_eff[1, HT] == 2
+    assert g.tier_info == {"tier": 8, "same": 1, "battles": 1, "vehicles": 2, "vehicles_same": 1}
+    # sama szóstka w danych: mapa nie słabnie, liczą się proporcje
+    only = BattleStore("m", s.bounds, 32)
+    only.add(rest, {"tier_min": 6, "tier_max": 6}, {6: t6})
+    assert only.for_tier(8, HT, 1).data[0, 0, HT, 0, 5, 6] == 10
+
+
+def test_battles_format4_loads(tmp_path):
+    """Plik sprzed podziału na poziomy: do przebudowy czołgi ważą jak ich bitwa."""
+    from wotmap.battles import BattleStore
+    s = BattleStore("m", [-500, -500, 500, 500], 32)
+    for col, tier in ((6, 6), (8, 8)):
+        g = s.empty()
+        g.data[0, 0, HT, 0, 5, col], g.counts[0, HT] = 10, 1
+        s.add(g, {"tier_min": tier, "tier_max": tier})
+    s.save(tmp_path / "m.npz")
+    with np.load(tmp_path / "m.npz") as f:
+        np.savez_compressed(tmp_path / "old.npz", **{k: f[k] for k in f if k != "parts"})
+    old = BattleStore.load("m", tmp_path / "old.npz")
+    assert old.for_tier(8, HT, 1).data[0, 0, HT, 0, 5, [6, 8]].tolist() == [2.5, 10]
+
+
 def test_battle_meta_and_view(tmp_path, cfg):
     from wotmap.battles import BattleStore
     from wotmap.server import App
@@ -867,3 +913,8 @@ def test_battle_meta_and_view(tmp_path, cfg):
     assert app.map_view("19_monastery", MT, 1, "all", 9)["tier_info"]["same"] == 0
     assert app.map_view("19_monastery", MT, 1, "all", 9, tier_weight=False)["tier_info"] is None
     json.dumps(app.map_view("19_monastery", MT, 1, "all", 9))
+    # build dzieli pojazdy na poziomy (T-34 = V); suma bez wag się nie zmienia
+    info = app.map_view("19_monastery", MT, 1, "all", 5)["tier_info"]
+    assert (info["vehicles"], info["vehicles_same"]) == (1, 1)
+    assert app.map_view("19_monastery", MT, 1, "all", 6)["tier_info"]["vehicles_same"] == 0
+    assert {t for _, t in app.store("19_monastery").parts} == {0, 5, 7}

@@ -35,7 +35,7 @@ from .config import Config
 from .oscompat import lock, replace, unlock
 from .replay import Hit, Replay, ReplayError, read_battle, read_header
 
-FORMAT = 4          # zmiana układu danych = pełna przebudowa (wot.sh robi to sam)
+FORMAT = 5          # zmiana układu danych = pełna przebudowa (wot.sh robi to sam)
 # Tryby, z których budujemy heatmapy. Spotkaniowa, szturm i Natarcie używają tych samych
 # map z innymi bazami i spawnami, więc zepsułyby pozycje i czasy dotarcia.
 STANDARD_MODES = ("ctf", "ctf30x30")
@@ -229,7 +229,10 @@ def _add_arrival(grid: MapGrid, team: int, cls: int, secs: list[int], pts: list,
 
 
 def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], cfg: Config,
-               hits: list[Hit] = ()) -> dict:
+               hits: list[Hit] = (), part_of=None) -> dict:
+    """`part_of(vehicle_id)` zwraca MapGrid, do którego trafiają dane pojazdu (podział na poziomy);
+    bez niego wszystko idzie do `grid`."""
+    part_of = part_of or (lambda vid: grid)
     stats = {"vehicles": 0, "unknown_class": 0, "samples": 0, "hits": 0, "kills": 0}
     if not tracks:
         return stats
@@ -252,11 +255,12 @@ def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], c
             stats["unknown_class"] += 1
             continue
         stats["vehicles"] += 1
-        grid.counts[team, cls] += 1
+        part = part_of(vid)
+        part.counts[team, cls] += 1
         secs = sorted(tr)
         pts = [tr[s] for s in secs]
         if team == recorder_team:
-            _add_arrival(grid, team, cls, secs, pts, t0)
+            _add_arrival(part, team, cls, secs, pts, t0)
         survived = alive.get(vid) if alive else None
         if survived is None:
             survived = secs[-1] >= last - 10
@@ -279,10 +283,10 @@ def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], c
             )
             ph = _phase(s - t0, cfg)
             r, c = cell
-            grid.data[0, team, cls, ph, r, c] += dt
+            part.data[0, team, cls, ph, r, c] += dt
             if stationary:
-                grid.data[1, team, cls, ph, r, c] += dt
-            grid.data[2, team, cls, ph, r, c] += dt * w_good
+                part.data[1, team, cls, ph, r, c] += dt
+            part.data[2, team, cls, ph, r, c] += dt * w_good
             stats["samples"] += 1
 
     # trafienia: obrażenia liczą się w miejscu strzelca, zniszczenie w miejscu ofiary
@@ -294,18 +298,19 @@ def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], c
         pos = _position_at(tracks.get(h.attacker, {}), h.clock) if cls is not None else None
         cell = grid.cell(*pos) if pos else None
         if cell:
-            grid.data[DMG, team, cls, ph, cell[0], cell[1]] += h.damage
+            part = part_of(h.attacker)
+            part.data[DMG, team, cls, ph, cell[0], cell[1]] += h.damage
             stats["hits"] += 1
             vpos = _position_at(tracks.get(h.victim, {}), h.clock)
             if vpos:
                 b = int(math.hypot(pos[0] - vpos[0], pos[1] - vpos[1]) // DIST_BIN)
-                grid.hit_dist[team, cls, min(b, DIST_BINS - 1)] += 1
+                part.hit_dist[team, cls, min(b, DIST_BINS - 1)] += 1
         if h.new_health <= 0:
             team, cls = team_cls(h.victim)
             pos = _position_at(tracks.get(h.victim, {}), h.clock) if cls is not None else None
             cell = grid.cell(*pos) if pos else None
             if cell:
-                grid.data[DEATH, team, cls, ph, cell[0], cell[1]] += 1
+                part_of(h.victim).data[DEATH, team, cls, ph, cell[0], cell[1]] += 1
                 stats["kills"] += 1
 
     team = replay.player_team
@@ -391,9 +396,19 @@ def _build(replay_files, cfg, append, log, source) -> dict:
                     bounds = _fallback_bounds(tracks)
                     log(f"  UWAGA: brak meta dla {name}, granice zgadnięte: {bounds}")
                 grids[name] = BattleStore(name, bounds, cfg.grid)
-        battle = grids[name].empty()
-        st = add_replay(battle, replay, tracks, classes, cfg, battle_hits)
-        grids[name].add(battle, battle_meta(path, replay, specs, cfg))
+        store = grids[name]
+        battle, by_tier = store.empty(), {}
+
+        def part_of(vid):
+            tier = (specs.get((replay.vehicles.get(vid) or {}).get("vehicleType")) or {}).get("level")
+            if not tier:
+                return battle
+            if tier not in by_tier:
+                by_tier[tier] = store.empty()
+            return by_tier[tier]
+
+        st = add_replay(battle, replay, tracks, classes, cfg, battle_hits, part_of)
+        store.add(battle, battle_meta(path, replay, specs, cfg), by_tier)
         for info in replay.vehicles.values():
             vt = info.get("vehicleType")
             if vt:

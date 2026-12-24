@@ -35,8 +35,10 @@ Kliknięcie na mapie rysuje okręgi zasięgu działa i widzenia. Kratka A–K / 
   innych baz i spawnów, więc są pomijane; `build` i `import` mówią, ile ich było.
 - **Ważenie po poziomie** (przełącznik w panelu, domyślnie włączone). Bitwa, w której mógł zagrać czołg
   Twojego poziomu, liczy się w pełni, o poziom dalej w połowie, o dwa w ćwierci, dalej w 10%.
+  Czołgi **Twojej klasy** w Twojej drużynie (dobre pozycje, zgony, czasy dojazdu) ważone są tą samą
+  skalą, ale według **własnego** poziomu: dla ciężkiego VIII ósemka liczy się w pełni, siódemka w połowie.
   Liczą się proporcje, więc mapa nie znika, gdy są same bitwy z innych poziomów. Panel pokazuje,
-  ile bitew jest z Twojego poziomu. **n** to nadal prawdziwa liczba pojazdów, a ⚠ uwzględnia wagi.
+  ile bitew i czołgów Twojej klasy jest z Twojego poziomu. **n** to nadal prawdziwa liczba pojazdów, a ⚠ uwzględnia wagi.
 
 ## Znakowanie taktyczne
 
@@ -340,7 +342,7 @@ wotmap/replay.py      parser .wotreplay (nagłówek JSON + Blowfish/zlib + pakie
 wotmap/packed_xml.py  dekoder binarnego XML BigWorld
 wotmap/gamefiles.py   extract z res/packages/*.pkg
 wotmap/heatmap.py     agregacja: [rodzaj, drużyna, klasa, faza, wiersz, kolumna]
-wotmap/battles.py     zapis osobno dla każdej bitwy, sumowanie z wagami (poziom)
+wotmap/battles.py     zapis osobno dla każdej bitwy, sumowanie z wagami (poziom bitwy i czołgu)
 wotmap/compose.py     warstwy zależne od klasy gracza
 wotmap/live.py        wykrywanie bitwy z game.log i temp.wotreplay
 wotmap/autoupdate.py  dokładanie bitw po powrocie do garażu, przeładowanie po imporcie
