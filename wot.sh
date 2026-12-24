@@ -85,7 +85,11 @@ game_version() {
 update_gamefiles() {
     local force="${1:-}" ver
     ver="$(game_version)"
-    if [[ -z "$force" && -f "$STAMP_VERSION" && "$(cat "$STAMP_VERSION")" == "$ver" && -f "$DATA/vehicle_classes.json" && -f "$DATA/vehicle_ids.json" && -f "$DATA/vehicle_specs.json" ]]; then
+    local want have
+    want="$("$PY" -c 'from wotmap.gamefiles import EXTRACT_VERSION; print(EXTRACT_VERSION)')"
+    have="$(cat "$DATA/.extract_version" 2>/dev/null || true)"
+    if [[ -z "$force" && -f "$STAMP_VERSION" && "$(cat "$STAMP_VERSION")" == "$ver" && "$want" == "$have" \
+          && -f "$DATA/vehicle_classes.json" && -f "$DATA/vehicle_ids.json" && -f "$DATA/vehicle_specs.json" ]]; then
         ok "Dane z gry aktualne ($ver)"
         return 1
     fi

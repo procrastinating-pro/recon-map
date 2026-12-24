@@ -11,6 +11,29 @@
   <section class="board">
     <canvas id="map" width="900" height="900" aria-label="Minimapa z heatmapami"></canvas>
     <div id="hover" class="hover"></div>
+
+    <section id="matrix" class="matrix" hidden>
+      <header class="mhead">
+        <h2>Macierz starć</h2>
+        <span id="mxWho" class="mwho"></span>
+        <label class="inline">Dystans <input type="range" id="mxDist" min="25" max="700" step="25" value="200">
+          <b id="mxDistVal">200 m</b></label>
+        <label class="inline">Pocisk <select id="mxShell">
+          <option value="0">podstawowy</option>
+          <option value="1">specjalny (2.)</option>
+          <option value="2">HE (3.)</option>
+        </select></label>
+        <label class="inline">Dodaj <input id="mxAdd" list="vehList" placeholder="przeciwnik…" autocomplete="off"></label>
+      </header>
+      <div class="mscroll"><table id="mxTable"></table></div>
+      <p class="mlegend">
+        <span class="pen ok">pewne</span> przebicie ≥ 1,8× pancerza albo przebicie kalibrem (OVM, kaliber &gt; 3× płyta)
+        · <span class="pen mid">zależy od kąta</span> 1,1–1,8×
+        · <span class="pen no">nie</span> &lt; 1,1×.
+        Pancerz nominalny (bez nachylenia), więc realnie bywa grubszy. Przebicie spada liniowo między 100 a 500 m.
+        Wykrywanie liczone na postoju, bez krzaków i umiejętności załogi.
+      </p>
+    </section>
   </section>
 
   <aside>
@@ -21,6 +44,11 @@
     </header>
 
     <label class="row"><input type="checkbox" id="follow" checked> Podążaj za bitwą (auto)</label>
+    <label class="row" title="Czyta z nagrania trwającej bitwy wyłącznie pozycję Twojego pojazdu (nikogo innego).">
+      <input type="checkbox" id="optLivePos" checked> Moja pozycja na żywo (tylko mój czołg)</label>
+
+    <section id="plan" class="plan" hidden></section>
+    <section id="roster" class="roster" hidden></section>
 
     <label>Mapa <select id="mapSel"></select></label>
     <label>Pojazd <input id="vehIn" list="vehList" placeholder="wpisz nazwę, np. Tiger I" autocomplete="off"></label>
@@ -43,11 +71,25 @@
 
     <fieldset>
       <legend>Warstwy</legend>
+      <label>Znakowanie <select id="styleSel">
+        <option value="tactical">Taktyczne (kontury, kreskowanie, symbole)</option>
+        <option value="heat">Heatmapa (plamy)</option>
+      </select></label>
       <div id="layers"></div>
+      <div class="sep"></div>
+      <label class="layer"><input type="checkbox" id="optSymbols" checked>
+        <span class="sw sym">◇</span>Znaki: wróg ◇ / Twoje pozycje ▭ / HD</label>
+      <label class="layer"><input type="checkbox" id="optPhase" checked>
+        <span class="sw dash"></span>Linie fazowe: kiedy wróg najwcześniej dociera</label>
+      <label class="layer"><input type="checkbox" id="optOwnPhase" checked>
+        <span class="sw dash own"></span>Linie fazowe Twojej drużyny</label>
+      <label class="layer"><input type="checkbox" id="optLos" checked>
+        <span class="sw los"></span>Pole widzenia, a dla arty – dokąd doleci pocisk (liczone automatycznie)</label>
+      <div id="origin" class="vehinfo"></div>
     </fieldset>
 
     <fieldset>
-      <legend>Okręgi zasięgu (kliknij swoją pozycję)</legend>
+      <legend>Okręgi zasięgu (automatycznie; kliknięcie = inny punkt)</legend>
       <div class="grid2">
         <label>Działo [m] <input type="number" id="range" value="0" min="0" max="2000" step="10"></label>
         <label>Widzenie [m] <input type="number" id="view" value="445" min="0" max="600" step="5"></label>
@@ -67,6 +109,8 @@
     <p id="info" class="info"></p>
   </aside>
 </main>
+<script src="/tactical.js"></script>
+<script src="/matrix.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

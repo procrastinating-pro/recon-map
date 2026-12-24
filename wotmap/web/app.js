@@ -24,6 +24,11 @@ const st = {
   specs: {},         // "nacja:tag" -> parametry z plików gry
   vehicle: null,     // wybrany pojazd (z bitwy albo ręcznie)
   labels: new Map(), // etykieta z listy -> "nacja:tag"
+  seen: {},          // jak często dany pojazd trafia się w bitwach (macierz starć)
+  los: null,         // pole widzenia / zasięg arty z punktu analizy
+  origin: null,      // punkt analizy: kliknięty, Twoja pozycja, spawn albo najlepsza pozycja (auto)
+  originKey: null,
+  mxDistUser: false, // dystans w macierzy ustawiony ręcznie
 };
 
 // ---------- API ----------
@@ -39,6 +44,28 @@ async function init() {
     .map((c) => `<option value="${c.id}">${c.label}</option>`).join("");
   $("clsSel").value = "1";
   try { st.specs = await api("/api/vehicles"); } catch { st.specs = {}; }
+  try { st.seen = await api("/api/seen"); } catch { st.seen = {}; }
+  initMatrix();
+  $("styleSel").value = localStorage.getItem("style") || "tactical";
+  $("styleSel").addEventListener("change", () => { localStorage.setItem("style", $("styleSel").value); draw(); });
+  // wersja 2 ustawień: wszystko domyślnie włączone (stare odznaczenia z localStorage kasujemy raz)
+  if (localStorage.getItem("optsVersion") !== "2") {
+    for (const k of ["optSymbols", "optPhase", "optOwnPhase", "optLos", "optLivePos", "layers"]) localStorage.removeItem(k);
+    localStorage.setItem("optsVersion", "2");
+  }
+  for (const id of ["optSymbols", "optPhase", "optOwnPhase", "optLos"]) {
+    const saved = localStorage.getItem(id);
+    if (saved !== null) $(id).checked = saved === "1";
+    $(id).addEventListener("change", () => {
+      localStorage.setItem(id, $(id).checked ? "1" : "0");
+      if (id === "optLos") updateLos(); else draw();
+    });
+  }
+  $("optLivePos").checked = localStorage.getItem("optLivePos") !== "0";
+  $("optLivePos").addEventListener("change", () => {
+    localStorage.setItem("optLivePos", $("optLivePos").checked ? "1" : "0");
+    pollLive();
+  });
   const entries = Object.entries(st.specs).filter(([, v]) => v.name)
     .sort((a, b) => a[1].name.localeCompare(b[1].name, "pl"));
   $("vehList").innerHTML = entries.map(([key, v]) => {
@@ -54,6 +81,8 @@ async function init() {
   $("viewBonus").addEventListener("change", () => {
     localStorage.setItem("viewBonus", $("viewBonus").value);
     applyRanges();
+    renderMatrix();
+    updateLos();
   });
   $("mapSel").innerHTML = st.meta.maps.length
     ? st.meta.maps.map((m) =>
@@ -68,8 +97,12 @@ async function init() {
     });
   }
   $("range").addEventListener("input", draw);
-  $("view").addEventListener("input", draw);
-  $("clearRange").addEventListener("click", () => { st.marker = null; draw(); });
+  $("view").addEventListener("input", () => {
+    draw();
+    clearTimeout(st.losTimer);
+    st.losTimer = setTimeout(updateLos, 250);
+  });
+  $("clearRange").addEventListener("click", () => { st.marker = null; refreshOrigin(true); });
   $("follow").addEventListener("change", () => { st.lastLiveKey = null; pollLive(); });
   canvas.addEventListener("click", onClick);
   canvas.addEventListener("mousemove", onHover);
@@ -97,15 +130,25 @@ async function loadView(quiet = false) {
   const name = $("mapSel").value;
   if (!name) { st.view = null; draw(); return; }
   const phase = currentPhase();
-  const key = `${name}|${$("clsSel").value}|${$("teamSel").value}|${phase}`;
+  const veh = st.vehicle && st.specs[st.vehicle];
+  const params = { name, cls: $("clsSel").value, team: $("teamSel").value, phase,
+                   tier: veh && veh.level ? veh.level : 0, veh: st.vehicle || "" };
+  // skład bitwy: balistyka prawdziwej wrogiej arty (albo informacja, że jej nie ma)
+  const roster = liveRoster();
+  if (roster && roster.team && st.live.map === name && String(roster.team) === $("teamSel").value) {
+    params.espg = roster.enemies.filter((r) => r.class === SPG && r.vehicle).map((r) => r.vehicle).join(",");
+  }
+  const key = Object.values(params).join("|");
   if (quiet && st.view && st.view._key === key) return;
   const seq = ++loadSeq;
-  const q = new URLSearchParams({ name, cls: $("clsSel").value, team: $("teamSel").value, phase });
+  const q = new URLSearchParams(params);
   const view = await api(`/api/map?${q}`);
   if (seq !== loadSeq) return;
   view._key = key;
   if (!st.view || st.view.name !== view.name) {
     st.img = null;
+    st.los = null;
+    st.mxDistUser = false;
     if (view.minimap) {
       const img = new Image();
       img.onload = () => { st.img = img; draw(); };
@@ -114,11 +157,14 @@ async function loadView(quiet = false) {
   }
   st.view = view;
   renderLayerList();
-  draw();
+  renderMatrix();
+  renderPlan();
+  refreshOrigin(true);
 }
 
 async function pollLive() {
-  try { st.live = await api("/api/state?client=1"); } catch { st.live = { status: "error" }; }
+  const pos = $("optLivePos").checked ? "&pos=1" : "";
+  try { st.live = await api(`/api/state?client=1${pos}`); } catch { st.live = { status: "error" }; }
   if (st.live.data_version !== undefined) {
     if (st.dataVersion !== null && st.live.data_version !== st.dataVersion) onDataUpdated(st.live.last_update);
     st.dataVersion = st.live.data_version;
@@ -139,8 +185,12 @@ async function pollLive() {
     el.textContent = "Wykrywanie bitwy wyłączone (ustaw game_dir)";
   }
 
+  renderRoster();
+  const rosterKey = L.roster ? `${L.roster.team}|${L.roster.enemies.length}` : "";
+  if (rosterKey !== st.rosterKey) { st.rosterKey = rosterKey; renderMatrix(); loadView(true); }
+  refreshOrigin();
   if (L.status !== "battle" || !$("follow").checked) return;
-  if (L.vehicle && L.vehicle !== st.vehicle && st.specs[L.vehicle]) selectVehicle(L.vehicle, false);
+  if (L.vehicle && L.vehicle !== st.vehicle && st.specs[L.vehicle]) { selectVehicle(L.vehicle, false); loadView(true); }
   const key = `${L.map}|${L.team}|${L.vehicle_class}|${L.started}`;
   if (key === st.lastLiveKey) return;
   st.lastLiveKey = key;
@@ -178,7 +228,9 @@ function selectVehicle(key, reload = true) {
   const clsChanged = v.class !== null && v.class !== undefined && $("clsSel").value !== String(v.class);
   if (clsChanged) $("clsSel").value = String(v.class);
   applyRanges();
-  if (clsChanged && reload) loadView();
+  st.mxDistUser = false;
+  renderMatrix();
+  if (reload) loadView(); else refreshOrigin(true);
 }
 
 function viewRange(v) {
@@ -244,14 +296,15 @@ function renderLayerList() {
     box.innerHTML = `<div class="info">Brak heatmap dla tej mapy. Zbuduj je: <code>python -m wotmap build</code></div>`;
   } else {
     box.innerHTML = v.layers.map((l) => {
-      if (!(l.id in st.enabled)) st.enabled[l.id] = l.default;
+      if (!(l.id in st.enabled)) st.enabled[l.id] = true;   // wszystkie warstwy włączone na start
       const amount = l.unit === "count" ? `${l.total} zgon.` : `${Math.round(l.total / 60)} min`;
       const tip = `Pojazdów w danych: ${l.n}` + (l.unit === "count" ? "" : `, łączny czas: ${amount}`) +
         (l.damage ? `, zadane obrażenia: ${l.damage.toLocaleString("pl")} HP` : "") +
         (l.low ? ". Za mało danych – traktuj orientacyjnie." : "");
       return `<label class="layer ${l.total ? "" : "empty"}">
         <input type="checkbox" data-id="${l.id}" ${st.enabled[l.id] ? "checked" : ""}>
-        <span class="sw" style="background:${l.color}"></span>${esc(l.label)}
+        ${l.style === "marks" ? `<span class="sw mark" style="color:${l.color}">×</span>`
+                              : `<span class="sw" style="background:${l.color}"></span>`}${esc(l.label)}
         <small class="n ${l.low ? "low" : ""}" title="${esc(tip)}">n=${l.n}${l.low ? " ⚠" : ""}</small></label>`;
     }).join("");
     box.querySelectorAll("input").forEach((inp) =>
@@ -325,20 +378,25 @@ function draw() {
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
     const reach = reachCircle();
+    const tactical = $("styleSel").value === "tactical";
     for (const l of v.layers) {
       if (!st.enabled[l.id] || !l.total) continue;
-      const img = layerCanvas(l);
+      if (l.style === "marks") continue; // znaczniki rysujemy na wierzchu, po heatmapach
+      const paint = tactical ? () => drawTacticalLayer(l) : (() => {
+        const img = layerCanvas(l);
+        return () => ctx.drawImage(img, 0, 0, S, S);
+      })();
       if (reach && (l.id === "targets" || l.id === "counter")) {
         // arta: cele poza zasięgiem działa przygaszone, w zasięgu pełne
         ctx.globalAlpha = 0.22;
-        ctx.drawImage(img, 0, 0, S, S);
+        paint();
         ctx.globalAlpha = 1;
         ctx.save();
         ctx.beginPath(); ctx.arc(reach[0], reach[1], reach[2], 0, Math.PI * 2); ctx.clip();
-        ctx.drawImage(img, 0, 0, S, S);
+        paint();
         ctx.restore();
       } else {
-        ctx.drawImage(img, 0, 0, S, S);
+        paint();
       }
     }
     ctx.restore();
@@ -346,14 +404,45 @@ function draw() {
 
   drawGrid();
   if (v.bounds) {
+    if (st.los && st.origin && $("optLos").checked) {
+      if (st.los.kind === "reach") drawReach(st.los);
+      else drawLos(st.los, toPx(...st.origin.xy), metersToPx(st.los.r));
+    }
+    const tac = v.tactical || {};
+    const arr = tac.arrival || {};
+    if ($("optOwnPhase").checked) drawPhaseLines(arr.own, FRIEND, "LF");
+    if ($("optPhase").checked) drawPhaseLines(arr.enemy, HOSTILE, "LF");
+    for (const l of v.layers) if (l.style === "marks" && st.enabled[l.id] && l.total) drawMarks(l);
+    if ($("optSymbols").checked && tac.symbols) drawSymbols(tac.symbols, toPx);
     drawPoints();
     drawMarker();
   }
 }
 
+// Warstwa zdarzeń (zgony): "×" w komórce, większy i mocniejszy przy większej liczbie.
+function drawMarks(layer) {
+  const g = layer.grid, n = g.length, S = canvas.width, cell = S / n;
+  ctx.save();
+  ctx.lineCap = "round";
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const v = g[y][x];
+    if (v <= 0) continue;
+    const cx = (x + 0.5) * cell, cy = (y + 0.5) * cell, r = 3.5 + 3.5 * Math.min(1, v);
+    ctx.globalAlpha = 0.55 + 0.45 * Math.min(1, v);
+    for (const [w, color] of [[4.5, "rgba(0,0,0,.75)"], [2, layer.color]]) {
+      ctx.lineWidth = w; ctx.strokeStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(cx - r, cy - r); ctx.lineTo(cx + r, cy + r);
+      ctx.moveTo(cx + r, cy - r); ctx.lineTo(cx - r, cy + r);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 function reachCircle() {
-  if (!st.marker || $("clsSel").value !== String(SPG) || !(+$("range").value > 0)) return null;
-  const [px, py] = toPx(...st.marker);
+  if (!st.origin || $("clsSel").value !== String(SPG) || !(+$("range").value > 0)) return null;
+  const [px, py] = toPx(...st.origin.xy);
   return [px, py, metersToPx(+$("range").value)];
 }
 
@@ -377,7 +466,7 @@ function drawGrid() {
 
 function drawPoints() {
   const v = st.view, own = $("teamSel").value, S = canvas.width;
-  const color = (team) => (team === own ? "#34c759" : "#ff3b30");
+  const color = (team) => (team === own ? FRIEND : HOSTILE);
   ctx.save();
   for (const [team, pts] of Object.entries(v.spawns || {})) {
     ctx.fillStyle = color(team);
@@ -389,30 +478,47 @@ function drawPoints() {
   for (const [team, pts] of Object.entries(v.bases || {})) {
     for (const [x, z] of pts) {
       const [px, py] = toPx(x, z);
-      ctx.strokeStyle = color(team); ctx.lineWidth = 3;
+      const c = team === own ? FRIEND : HOSTILE;
+      ctx.lineWidth = 6; ctx.strokeStyle = "rgba(0,0,0,.8)";
       ctx.beginPath(); ctx.arc(px, py, S * 0.025, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = color(team); ctx.font = "bold 13px system-ui"; ctx.textAlign = "center";
-      ctx.fillText(team === own ? "Twoja baza" : "Baza wroga", px, py - S * 0.032);
+      ctx.lineWidth = 3; ctx.strokeStyle = c; ctx.setLineDash(team === own ? [] : [6, 4]);
+      ctx.beginPath(); ctx.arc(px, py, S * 0.025, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      haloText(team === own ? "OBJ · TWOJA BAZA" : "OBJ · BAZA WROGA", px, py - S * 0.034, c, 12);
     }
   }
   ctx.restore();
 }
 
 function drawMarker() {
-  if (!st.marker) return;
-  const [px, py] = toPx(...st.marker);
+  const o = st.origin;
+  if (!o) return;
+  const [px, py] = toPx(...o.xy);
   ctx.save();
   const circle = (m, color, dash) => {
     if (!(m > 0)) return;
     ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.setLineDash(dash);
     ctx.beginPath(); ctx.arc(px, py, metersToPx(m), 0, Math.PI * 2); ctx.stroke();
   };
-  circle(+$("range").value, "#f5c542", []);
+  circle(+$("range").value, "#ffffff", []);
   circle(+$("view").value, "#64d2ff", [6, 6]);
   ctx.setLineDash([]);
-  ctx.fillStyle = "#f5c542";
-  ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = o.kind === "live" ? FRIEND : "#ffffff";
+  ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(px, py, o.kind === "live" ? 7 : 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   ctx.restore();
+  if (o.kind === "live") haloText("TY", px, py - 14, FRIEND, 12);
+  else if (o.kind === "spawn") haloText("SPAWN", px, py - 12, "#ffffff", 10);
+  // na żywo: Twoja pozycja zawsze widoczna, nawet gdy analiza jest z innego punktu
+  const L = liveHere();
+  if (L && L.position && o.kind !== "live") {
+    const [lx, ly] = toPx(...L.position);
+    ctx.save();
+    ctx.fillStyle = FRIEND; ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(lx, ly, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.restore();
+    haloText("TY", lx, ly - 14, FRIEND, 12);
+  }
 }
 
 // ---------- interakcja ----------
@@ -424,6 +530,86 @@ function eventPx(e) {
 function onClick(e) {
   if (!st.view || !st.view.bounds) return;
   st.marker = toWorld(...eventPx(e));
+  refreshOrigin(true);
+}
+
+function liveHere() {
+  const L = st.live;
+  return L && L.status === "battle" && st.view && L.map === st.view.name ? L : null;
+}
+
+function liveRoster() {
+  const L = st.live;
+  return L && L.status === "battle" && L.roster ? L.roster : null;
+}
+
+// Skąd liczyć pole widzenia / tor lotu: bez klikania. Kolejność: kliknięty punkt → Twoja
+// pozycja na żywo (opcja) → Twój spawn w trwającej bitwie → najlepsza pozycja (arta: największe
+// pokrycie celów, inne klasy: P1).
+function analysisOrigin() {
+  const v = st.view;
+  if (!v || !v.bounds) return null;
+  if (st.marker) return { xy: st.marker, kind: "click", label: "kliknięty punkt" };
+  const L = liveHere();
+  if (L && L.position && $("optLivePos").checked) return { xy: L.position, kind: "live", label: "Twoja pozycja (na żywo)" };
+  if (L && L.spawn) return { xy: L.spawn, kind: "spawn", label: "Twój spawn" };
+  const tac = v.tactical || {};
+  if ($("clsSel").value === String(SPG) && tac.auto_reach) {
+    return { xy: tac.auto_reach.xy, kind: "auto", label: `${tac.auto_reach.label} – najwięcej celów w zasięgu`,
+             reach: tac.auto_reach };
+  }
+  const p1 = (tac.symbols || []).find((s) => s.side === "friend" && s.label === "P1");
+  return p1 ? { xy: p1.xy, kind: "auto", label: "P1 – najlepsza pozycja Twojej klasy" } : null;
+}
+
+function refreshOrigin(force = false) {
+  const o = analysisOrigin();
+  const veh = st.vehicle || "";
+  const key = o ? `${o.kind}|${Math.round(o.xy[0] / 10)}|${Math.round(o.xy[1] / 10)}|${$("clsSel").value}|${veh}` : "";
+  if (!force && key === st.originKey) { draw(); return; }
+  st.originKey = key;
+  st.origin = o;
+  $("origin").textContent = o ? `Liczone z: ${o.label}${o.kind === "click" ? " (Wyczyść = automatycznie)" : ""}` : "";
+  updateLos();
+}
+
+// Arta z wybranym pojazdem: zamiast pola widzenia liczymy, dokąd pocisk doleci torem lotu.
+function artyVehicle() {
+  if ($("clsSel").value !== String(SPG)) return null;
+  const veh = st.vehicle && st.specs[st.vehicle];
+  if (veh && veh.class === SPG && veh.shell_speed && veh.gravity) return veh;
+  // bez wybranej arty: typowa SPG (mediana) z poziomu wybranego pojazdu albo wszystkich
+  const lvl = veh && veh.level;
+  let spg = Object.values(st.specs).filter((v) => v.class === SPG && v.shell_speed && v.gravity);
+  if (lvl && spg.some((v) => v.level === lvl)) spg = spg.filter((v) => v.level === lvl);
+  if (!spg.length) return null;
+  const med = (k) => spg.map((v) => v[k]).sort((a, b) => a - b)[spg.length >> 1];
+  return { shell_speed: med("shell_speed"), gravity: med("gravity"), elevation: 45 };
+}
+
+// Kliknięty punkt: pole widzenia (ucięte do 445 m), a dla arty zasięg ognia po torze lotu.
+let losSeq = 0;
+async function updateLos() {
+  const v = st.view, o = st.origin;
+  if (!$("optLos").checked || !o || !v || !v.has_terrain) { st.los = null; draw(); return; }
+  const seq = ++losSeq;
+  const base = { name: v.name, x: o.xy[0].toFixed(1), z: o.xy[1].toFixed(1) };
+  const arty = artyVehicle();
+  try {
+    if (arty && o.reach) {
+      st.los = { ...o.reach, kind: "reach" };   // policzone już na serwerze razem z pokryciem celów
+    } else if (arty) {
+      const q = new URLSearchParams({ ...base, v: arty.shell_speed, g: arty.gravity, elev: arty.elevation || 45 });
+      const res = await api(`/api/reach?${q}`);
+      if (seq !== losSeq) return;
+      st.los = { ...res, kind: "reach" };
+    } else {
+      const r = Math.max(100, Math.min(VIEW_CAP, +$("view").value || VIEW_CAP));
+      const res = await api(`/api/los?${new URLSearchParams({ ...base, r })}`);
+      if (seq !== losSeq) return;
+      st.los = { ...res, r, kind: "los" };
+    }
+  } catch { st.los = null; }
   draw();
 }
 
@@ -440,12 +626,17 @@ function onHover(e) {
     const val = l.grid[Math.min(n - 1, Math.floor((py / S) * n))][Math.min(n - 1, Math.floor((px / S) * n))];
     if (val >= 0.06) parts.push(`${l.id}: ${Math.round(val * 100)}%`);
   }
-  if (st.marker && v.bounds) {
+  const hint = arrivalHint(v.tactical, px / S, py / S);
+  if (hint) parts.push(hint);
+  if (st.origin && v.bounds) {
     const [x, z] = toWorld(px, py);
-    const d = Math.hypot(x - st.marker[0], z - st.marker[1]);
+    const d = Math.hypot(x - st.origin.xy[0], z - st.origin.xy[1]);
     parts.push(`${Math.round(d)} m`);
     const veh = st.vehicle && st.specs[st.vehicle];
-    if (veh && String(veh.class) === $("clsSel").value) {
+    const code = st.los && st.los.kind === "reach" ? reachAt(st.los, px / S, py / S) : null;
+    if (code === "2") parts.push("tor zasłania teren lub budynek – nie doleci");
+    else if (code === "0") parts.push("poza zasięgiem");
+    else if (veh && String(veh.class) === $("clsSel").value) {
       const t = flightTime(veh, d);
       parts.push(t === null ? "poza zasięgiem" : `lot ~${t.toFixed(1)} s`);
     }
@@ -455,6 +646,64 @@ function onHover(e) {
   hover.style.left = `${e.clientX - br.left + 14}px`;
   hover.style.top = `${e.clientY - br.top + 14}px`;
   hover.style.display = "block";
+}
+
+// ---------- plan na start i skład bitwy ----------
+function fmtS(t) {
+  return t === null || t === undefined ? "?" : `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
+}
+
+function renderPlan() {
+  const box = $("plan"), tac = st.view && st.view.tactical;
+  const plan = (tac && tac.plan) || [];
+  const spg = $("clsSel").value === String(SPG);
+  if (!plan.length && !(tac && tac.no_enemy_arty)) { box.hidden = true; return; }
+  const short = (c) => (st.meta.classes[c] ? st.meta.classes[c].short : "?");
+  const rows = plan.map((p) => {
+    const bits = [];
+    if (p.own !== null && p.own !== undefined) bits.push(`dojazd ~${fmtS(p.own)}`);
+    if (p.enemy !== undefined) bits.push(`wróg ${short(p.enemy_cls)} najwcześniej ~${fmtS(p.enemy)}`);
+    let verdict = "";
+    if (p.first === true) verdict = `<span class="ok">zdążysz</span>`;
+    else if (p.first === false) verdict = `<span class="no">wróg może być pierwszy</span>`;
+    if (spg && p.cover !== undefined) {
+      const c = p.cover >= 70 ? "ok" : p.cover >= 45 ? "mid" : "no";
+      bits.unshift(`<span class="${c}">trafisz ${p.cover}% celów</span>`);
+    }
+    if (!bits.length && !verdict) bits.push("za mało danych o czasach");
+    return `<div class="row" data-label="${p.label}" title="Kliknij, by liczyć z tej pozycji">
+      <span class="tag">${p.label}</span><span>${bits.join(" · ")}${verdict ? " → " + verdict : ""}</span></div>`;
+  });
+  const notes = [];
+  if (tac.no_enemy_arty) notes.push("W tej bitwie nie ma wrogiej arty – osłona przed nią niepotrzebna.");
+  if (spg && plan.some((p) => p.cover !== undefined)) notes.push("% celów: typowe pozycje wroga, do których pocisk doleci (tor lotu nad terenem i budynkami).");
+  box.innerHTML = `<h3>Plan na start</h3>${rows.join("")}${notes.map((n) => `<div class="note">${esc(n)}</div>`).join("")}`;
+  box.hidden = false;
+  box.querySelectorAll(".row[data-label]").forEach((el) => el.addEventListener("click", () => {
+    const sym = (tac.symbols || []).find((s) => s.side === "friend" && s.label === el.dataset.label);
+    if (sym) { st.marker = sym.xy; refreshOrigin(true); }
+  }));
+}
+
+function renderRoster() {
+  const box = $("roster"), R = liveRoster();
+  if (!R) { box.hidden = true; return; }
+  const name = (r) => (r.vehicle && st.specs[r.vehicle] ? st.specs[r.vehicle].name : (r.vehicle || "?").split(":")[1]);
+  const tier = (r) => (r.vehicle && st.specs[r.vehicle] ? TIERS[st.specs[r.vehicle].level] : "");
+  const group = (list) => st.meta.classes.map((c) => {
+    const vs = list.filter((r) => r.class === c.id);
+    if (!vs.length) return "";
+    return `<div class="cls"><span class="k">${c.short} ${vs.length}</span><span>${vs.map((r) =>
+      `<span class="veh ${c.id === SPG ? "spg" : ""}" title="${esc(r.name)}"><b>${esc(name(r))}</b> ${tier(r)}</span>`).join(", ")}</span></div>`;
+  }).join("");
+  if (!R.team) {
+    box.innerHTML = `<h3>Skład bitwy</h3><div class="note">Drużyna jeszcze nieznana (czekam na spawn).</div>`;
+  } else {
+    const spg = R.enemies.filter((r) => r.class === SPG).length;
+    box.innerHTML = `<h3>Wrogowie (${R.enemies.length}) · arta: ${spg || "brak"}</h3>${group(R.enemies)}
+      <div class="side"><h3>Sojusznicy (${R.allies.length})</h3>${group(R.allies)}</div>`;
+  }
+  box.hidden = false;
 }
 
 function esc(s) {

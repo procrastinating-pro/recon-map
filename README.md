@@ -22,6 +22,108 @@ pojawia się ⚠: warstwa jest orientacyjna. Więcej danych da import replayów 
 Każdą warstwę da się filtrować po spawnie i fazie bitwy (0–2 min, 2–6 min, 6+ min, auto wg zegara).
 Kliknięcie na mapie rysuje okręgi zasięgu działa i widzenia. Kratka A–K / 1–0 jest jak w grze.
 
+## Znakowanie taktyczne
+
+Domyślny styl zamiast plam: **obszary z kreskowaniem i konturami** (cienki kontur = 30%
+natężenia, gruby = 65%). Do tego znaki w uproszczonym stylu APP-6:
+
+| Znak | Znaczenie |
+|---|---|
+| niebieski prostokąt **P1–P3** | najlepsze pozycje Twojej klasy (przeżywalność + obrażenia) |
+| czerwony romb | gdzie dana klasa wroga zwykle stoi w tej fazie bitwy |
+| ikona w ramce | ukośna kreska = LT (rozpoznanie), owal = MT, owal z kreską = HT, Λ = TD, koło = arta |
+| niebieski łuk **HD** | stanowisko hull-down (z terenu, tylko tam, gdzie Twoja drużyna jeździ) |
+| czerwona przerywana **LF 1:00** | linia fazowa: dokąd wróg typowo dociera najwcześniej w danym czasie |
+| zielone kreskowanie krzyżowe | teren zasłania tor pocisku wrogiej arty |
+| białe × | zgony Twojej klasy |
+| przyciemnienie w okręgu | czego nie widać z punktu analizy (teren i budynki) |
+| ciemne z białą kratką (arta) | z punktu analizy pocisk tam nie doleci, bo tor zasłania teren albo budynek |
+| niebieskie kółko **TY** | Twoja pozycja na żywo (opcja, można wyłączyć) |
+| OBJ · BAZA | bazy: niebieska ciągła = Twoja, czerwona przerywana = wroga |
+
+Na start wszystkie warstwy i opcje są włączone; wyłączone ręcznie przełączniki zapamiętuje przeglądarka.
+
+Styl „Heatmapa” w panelu przywraca dawne plamy.
+
+## Bez klikania: punkt analizy, plan na start, skład bitwy
+
+Pole widzenia i tor lotu arty liczą się same. Punkt analizy wybierany jest w tej kolejności:
+kliknięty punkt (jeśli klikniesz; „Wyczyść” wraca do automatu) → Twoja pozycja na żywo (opcja)
+→ Twój spawn w trwającej bitwie → najlepsza pozycja (arta: P z największym pokryciem celów,
+pozostałe klasy: P1). Panel pokazuje „Liczone z: …”.
+
+- **Plan na start**: dla P1–P3 typowy czas dojazdu Twojej klasy i najwcześniejszy czas
+  dotarcia wroga w promieniu 100 m (z klasą), z oceną „zdążysz” albo „wróg może być pierwszy”
+  (zapas 5 s). Dla arty dodatkowo **trafisz N% celów**: jaki udział typowych pozycji wroga
+  (warstwa celów) pocisk z tej pozycji dosięga, tor lotu liczony nad terenem i budynkami.
+  Kliknięcie wiersza ustawia punkt analizy na tę pozycję.
+- **Skład bitwy**: wrogowie i sojusznicy, pogrupowani według klas, z poziomami. To ta sama
+  lista, którą gra pokazuje na ekranie ładowania (pakiet listy areny na początku nagrania).
+  Sprawdzone na 1710 z 1710 pojazdów z replayów. Macierz starć pokazuje wtedy dokładnie
+  przeciwników z bieżącej bitwy. Osłona przed artą liczona jest balistyką prawdziwej wrogiej
+  arty, a gdy wrogiej arty nie ma, warstwa znika i panel to mówi.
+- **Moja pozycja na żywo** (opcja w panelu, można wyłączyć): z nagrania trwającej bitwy czytana
+  jest wyłącznie pozycja **Twojego** pojazdu, czyli to, co i tak widzisz w grze. Nie daje
+  żadnej ukrytej wiedzy; pozycji innych pojazdów program nie zapamiętuje. Serwer udostępnia ją
+  tylko wtedy, gdy strona z włączoną opcją o nią prosi.
+
+## Czasy dotarcia (linie fazowe)
+
+Dla każdej komórki mapy: kiedy pojazdy po raz pierwszy do niej docierają, liczone od startu
+bitwy, w przedziałach po 10 s. Pokazywany czas to 20. percentyl, czyli „najwcześniej typowo”,
+a nie pojedynczy rekord. Dziury w danych do 10 s są wypełniane linią prostą. Liczy się tylko
+drużyna nagrywającego, bo sojuszników widać w replayu zawsze, a wrogów tylko po wykryciu.
+Czasy wroga biorą się więc z replayów nagranych z przeciwnego spawnu. Do tego przydaje się import.
+Pod kursorem widać czasy per klasa, np. „wróg najwcześniej: LT 0:25 · MT 0:40 · HT 1:20”.
+
+## Macierz starć
+
+Pod mapą, dla wybranego pojazdu, porównanie z najczęstszymi przeciwnikami z Twoich replayów
+(±2 poziomy). Przeciwników można dopisać ręcznie. Kolumny:
+
+- **Ty → on**: Twoje przebicie na wybranym dystansie przeciw nominalnemu pancerzowi kadłuba
+  (przód, bok, tył) i wieży. Kolory: zielony ≥ 1,8×, żółty 1,1–1,8× (zależy od kąta),
+  czerwony < 1,1×. **OVM** oznacza przebicie kalibrem (kaliber > 3× grubość płyty).
+- **Strzały**: ile trafień potrzeba do zniszczenia (Ty → on / on → Ty).
+- **On → Ty**: jego przebicie przeciw Twojemu pancerzowi.
+- **Wykrycie**: z jakiej odległości Ty widzisz jego, a on Ciebie, obaj na postoju:
+  `zasięg − (zasięg − 50) · kamuflaż`, bez krzaków.
+- **DPM**: obrażenia na minutę obu stron.
+
+Domyślny dystans to mediana odległości, z których Twoja klasa trafiała na tej mapie (z replayów).
+Pancerz jest **nominalny, bez nachylenia**: realnie, zwłaszcza z przodu, bywa dużo grubszy.
+Przebicie spada liniowo między 100 a 500 m (`piercingPower` z plików gry).
+
+## Analiza terenu
+
+`extract` zapisuje mapę wysokości każdej mapy (`data/maps/<mapa>/terrain.npz`, siatka co 1,56
+albo 3,125 m, z kafli `spaces/<mapa>/*.cdata_processed`).
+
+- **Pole widzenia**: z punktu analizy przyciemnia to, czego nie widać z wysokości działa
+  (2,3 m) w zasięgu widzenia.
+- **Arta: dokąd doleci pocisk**: niski tor pocisku z punktu analizy do każdego miejsca,
+  z prędkością pocisku, grawitacją i maks. podniesieniem lufy z plików gry (wybrana arta albo
+  typowa arta poziomu) oraz z różnicą wysokości. Biała kratka oznacza, że tor zasłania teren
+  albo budynek, przyciemnienie, że cel jest poza zasięgiem. Pod kursorem widać
+  „lot ~3,2 s” albo „tor zasłania teren lub budynek – nie doleci”. Z bliska tor jest bardzo
+  płaski (na 150 m wznosi się kilka metrów), więc w miastach domy zasłaniają dużo.
+- **Osłona przed artą**: dla pozycji, w których zwykle stoi wroga arta, liczony jest niski tor
+  pocisku typowej arty Twojego poziomu do każdej komórki. Jeśli teren go przecina, komórka
+  jest osłonięta. Pokazywane tylko tam, gdzie Twoja drużyna bywa.
+- **Hull-down**: grzbiet 0,8–2,1 m nad gruntem 4–16 m przed pojazdem, w kierunku, z którego
+  zwykle przychodzi wróg (±20°), przy wolnym widoku z wysokości wieży 30–300 m dalej.
+
+**Budynki** (od wersji danych 3): `extract` czyta ze `spaces/<mapa>/space.bin` obiekty
+statyczne (sekcje BSMI: macierze instancji, BSMO: bbox i nazwy modeli). Brane są budynki, mury,
+wagony i wraki od 2 m wysokości, jako prostopadłościany z bbox modelu, zapisane w `terrain.npz`
+jako wysokość wierzchu (`obj_dm`). Uwzględniają je pole widzenia, tor lotu arty, osłona przed
+artą i widok znad grzbietu przy hull-down (sam grzbiet HD to tylko teren). Ograniczenia:
+
+- bbox bywa większy niż ściany (np. dom w kształcie L), więc budynki zasłaniają odrobinę za dużo;
+- 10 m wokół strzelca i 4 m przy celu przeszkody są pomijane (czołg nie stoi w budynku);
+- **skał, drzew i krzaków nie ma**: wzgórza są w mapie wysokości, a prostopadłościan wokół
+  skały zasłaniałby dużo więcej niż w grze. Domy zniszczalne liczone są jak całe.
+
 ## Zasięgi z plików gry
 
 `extract` zapisuje do `data/vehicle_specs.json` parametry każdego pojazdu w konfiguracji top,
@@ -46,6 +148,8 @@ Nie wymaga żadnych zebranych danych. Źródła, wszystkie to pliki, które gra 
 | mapa | `game.log`: `[SPACE] Loading space: spaces/<mapa>` | ekran ładowania |
 | Twój czołg → klasa | `game.log`: `Tips context for battle: ... compactDescr = N` + `data/vehicle_ids.json` | ~2 s później |
 | Twoja drużyna | pozycja startowa Twojego pojazdu (`Avatar.set_playerVehicleID` w logu) w `replays/temp.wotreplay` vs. bazy z `meta.json` | początek odliczania |
+| skład obu drużyn | `replays/temp.wotreplay`: lista pojazdów areny (nick, czołg, drużyna), jak na ekranie ładowania | początek odliczania |
+| Twoja pozycja (opcja) | `replays/temp.wotreplay`: pakiety pozycji **tylko Twojego** pojazdu, czytane przyrostowo | na bieżąco |
 | powrót do garażu | `game.log`: ładowanie przestrzeni garażu (`h41_…`) | od razu |
 
 W trakcie bitwy `temp.wotreplay` to surowy strumień pakietów bez nagłówka JSON (nagłówek
@@ -55,8 +159,9 @@ Na mapach bez baz (np. szturm, tryby specjalne) spawn trzeba wybrać ręcznie.
 ## Zgodność z zasadami gry
 
 Program **nie** czyta pamięci gry, **nie** modyfikuje klienta i **nie** pokazuje niczego
-o bieżącej bitwie poza tym, co i tak wiesz na starcie (mapa, Twoja drużyna, Twój czołg).
-Z nagrania trwającej bitwy czyta wyłącznie własną pozycję startową, nigdy pozycje innych graczy. Heatmapy to statystyka z
+o bieżącej bitwie poza tym, co i tak widzisz w grze: mapa, Twoja drużyna, Twój czołg, skład
+obu drużyn (ekran ładowania, panele drużyn) i opcjonalnie Twoja własna pozycja (minimapa).
+Z nagrania trwającej bitwy nigdy nie czyta pozycji innych graczy. Heatmapy to statystyka z
 wcześniejszych bitew, czyli ta sama wiedza co w poradnikach map.
 Nie przerabiaj tego na nakładkę w grze ani nie dodawaj śledzenia wrogów na żywo, bo to już
 podpada pod zakazane mody.
@@ -175,6 +280,7 @@ częstego typu pakietu i ustaw `position_packet` / `position_offset` w `config.t
 - Zasięgi dotyczą konfiguracji top i pocisku podstawowego. Różnice wysokości terenu nie są
   uwzględniane: z góry arta strzela dalej, pod górę bliżej.
 - Import nie rozróżnia trybów bitwy: szturm i bitwa spotkaniowa mieszają się ze standardem.
+- Skład bitwy i pozycja na żywo wymagają włączonego nagrywania replayów (jak drużyna ze spawnu).
 
 ## Struktura
 

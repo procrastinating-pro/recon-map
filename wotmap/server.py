@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import mimetypes
+
+import numpy as np
 import re
 import time
 from functools import lru_cache
@@ -14,7 +16,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .classes import CLASSES, LABELS, SHORT
-from .compose import compose
+from .compose import compose, tactical
+from .terrain import Terrain, arty_reach, viewshed
 from .config import Config
 from .heatmap import PHASES, MapGrid
 from .autoupdate import AutoUpdater
@@ -41,6 +44,7 @@ class App:
         if self.cfg.names_file.exists():
             self.names.update(json.loads(self.cfg.names_file.read_text()))
         App.grid.cache_clear()
+        App.map_view.cache_clear()
 
     last_client = 0.0  # kiedy strona ostatnio pytała o stan (wot.sh nie otwiera wtedy drugiej karty)
 
@@ -71,7 +75,58 @@ class App:
         path = self.cfg.heatmaps_dir / f"{name}.npz"
         return MapGrid.load(name, path) if path.exists() else None
 
-    def map_view(self, name: str, me: int, team: int, phase: str) -> dict:
+    @lru_cache(maxsize=16)
+    def terrain(self, name: str) -> Terrain | None:
+        return Terrain.load(self.cfg.maps_dir / name / "terrain.npz")
+
+    def arty_ballistics(self, tier: int | None, tags: tuple[str, ...] = ()) -> tuple[float, float]:
+        """Wroga arta: mediana prędkości i grawitacji pocisku. `tags` = arty z bieżącej bitwy
+        (skład z ekranu ładowania); bez nich typowa SPG z poziomów tier±1."""
+        spg = [v for v in self.specs.values() if v.get("class") == 4 and v.get("shell_speed") and v.get("gravity")]
+        real = [self.specs[t] for t in tags if t in self.specs and self.specs[t].get("shell_speed")]
+        if real:
+            spg = real
+        elif tier:
+            near = [v for v in spg if abs(v.get("level", 0) - tier) <= 1]
+            spg = near or spg
+        if not spg:
+            return 450.0, 150.0
+        speeds = sorted(v["shell_speed"] for v in spg)
+        gravs = sorted(v["gravity"] for v in spg)
+        return speeds[len(speeds) // 2], gravs[len(gravs) // 2]
+
+    def seen(self) -> dict:
+        path = self.cfg.data_dir / "vehicle_seen.json"
+        return json.loads(path.read_text()) if path.exists() else {}
+
+    def los(self, name: str, x: float, z: float, radius: float) -> dict:
+        t = self.terrain(name)
+        bounds = self.meta(name).get("bounds")
+        if t is None or not bounds:
+            return {"n": 0, "vis": ""}
+        vis = viewshed(t, bounds, x, z, radius)
+        return {"n": vis.shape[0], "vis": "".join("1" if v else "0" for v in vis.ravel())}
+
+    def reach(self, name: str, x: float, z: float, speed: float, gravity: float, elevation: float) -> dict:
+        t = self.terrain(name)
+        bounds = self.meta(name).get("bounds")
+        if t is None or not bounds:
+            return {"n": 0, "cells": ""}
+        g = arty_reach(t, bounds, x, z, speed, gravity, elevation)
+        return {"n": g.shape[0], "cells": "".join(map(str, g.ravel().tolist()))}
+
+    def own_gun(self, vehicle: str, tier: int) -> tuple[float, float, float] | None:
+        """Balistyka Twojej arty: wybrany pojazd albo mediana SPG Twojego poziomu."""
+        v = self.specs.get(vehicle)
+        if v and v.get("class") == 4 and v.get("shell_speed") and v.get("gravity"):
+            return v["shell_speed"], v["gravity"], v.get("elevation") or 45.0
+        speed, grav = self.arty_ballistics(tier or None)
+        return speed, grav, 45.0
+
+    @lru_cache(maxsize=48)
+    def map_view(self, name: str, me: int, team: int, phase: str, tier: int = 0,
+                 vehicle: str = "", enemy_spg: str | None = None) -> dict:
+        """`enemy_spg`: None = skład nieznany, "" = w bitwie nie ma wrogiej arty, inaczej tagi po przecinku."""
         meta = self.meta(name)
         grid = self.grid(name)
         view = {
@@ -84,8 +139,21 @@ class App:
             "battles": [0, 0],
             "layers": [],
         }
+        view["has_terrain"] = bool(meta.get("has_terrain"))
         if grid is not None:
             view.update(compose(grid, me, team, phase, self.cfg.damage_share))
+            pos = next((l for l in view["layers"] if l["id"] == "positions"), None)
+            tgt = next((l for l in view["layers"] if l["id"] == "targets"), None)
+            if enemy_spg == "":
+                arty = None
+            else:
+                arty = self.arty_ballistics(tier or None, tuple(enemy_spg.split(",")) if enemy_spg else ())
+            tac = tactical(grid, me, team, phase, self.terrain(name), arty,
+                           np.array(pos["grid"]) if pos else None,
+                           np.array(tgt["grid"]) if tgt else None,
+                           self.own_gun(vehicle, tier) if me == 4 else None)
+            view["layers"] += tac.pop("terrain_layers", [])
+            view["tactical"] = tac
         return view
 
 
@@ -115,12 +183,14 @@ def make_handler(app: App):
 
         def do_GET(self):
             url = urlparse(self.path)
-            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            q = {k: v[0] for k, v in parse_qs(url.query, keep_blank_values=True).items()}
             p = url.path
 
             if p == "/api/state":
                 if q.get("client") == "1":
                     app.last_client = time.time()
+                if q.get("pos") == "1":  # opcja "moja pozycja na żywo": tylko gdy klient o nią prosi
+                    app.watcher.track_until = time.time() + 10
                 return self._json(app.state())
             if p == "/api/clients":
                 return self._json({"seconds_since_poll": round(time.time() - app.last_client, 1)
@@ -132,6 +202,28 @@ def make_handler(app: App):
                     "phase_bounds": [app.cfg.phase_early, app.cfg.phase_mid],
                     "maps": app.maps(),
                 })
+            if p == "/api/seen":
+                return self._json(app.seen())
+            if p == "/api/los":
+                name = q.get("name", "")
+                try:
+                    x, z, r = float(q.get("x", "")), float(q.get("z", "")), float(q.get("r", "445"))
+                except ValueError:
+                    return self._json({"error": "zły parametr"}, HTTPStatus.BAD_REQUEST)
+                if not SAFE_NAME.match(name) or not (0 < r <= 1500):
+                    return self._json({"error": "zły parametr"}, HTTPStatus.BAD_REQUEST)
+                return self._json(app.los(name, x, z, r))
+            if p == "/api/reach":
+                # arta: gdzie pocisk z danej pozycji doleci (tor lotu nad terenem)
+                name = q.get("name", "")
+                try:
+                    x, z = float(q.get("x", "")), float(q.get("z", ""))
+                    v, g, el = float(q.get("v", "")), float(q.get("g", "")), float(q.get("elev", "45"))
+                except ValueError:
+                    return self._json({"error": "zły parametr"}, HTTPStatus.BAD_REQUEST)
+                if not SAFE_NAME.match(name) or not (50 <= v <= 3000 and 1 <= g <= 500 and 1 <= el <= 90):
+                    return self._json({"error": "zły parametr"}, HTTPStatus.BAD_REQUEST)
+                return self._json(app.reach(name, x, z, v, g, el))
             if p == "/api/vehicles":
                 # parametry z plików gry: zasięg widzenia, zasięg działa, prędkość pocisku
                 return self._json(app.specs)
@@ -145,7 +237,19 @@ def make_handler(app: App):
                 if (not SAFE_NAME.match(name) or me not in range(len(CLASSES))
                         or team not in (1, 2) or phase not in (*PHASES, "all")):
                     return self._json({"error": "zły parametr"}, HTTPStatus.BAD_REQUEST)
-                return self._json(app.map_view(name, me, team, phase))
+                try:
+                    tier = int(q.get("tier", "0"))
+                except ValueError:
+                    tier = 0
+                vehicle = q.get("veh", "")
+                espg = q.get("espg")
+                tag_ok = re.compile(r"^[a-z]+:[A-Za-z0-9_\-]+$")
+                if vehicle and not tag_ok.match(vehicle):
+                    vehicle = ""
+                if espg is not None:
+                    tags = sorted({t for t in espg.split(",") if tag_ok.match(t)})
+                    espg = ",".join(tags[:15])
+                return self._json(app.map_view(name, me, team, phase, max(0, min(11, tier)), vehicle, espg))
             m = re.match(r"^/minimap/([A-Za-z0-9_\-]+)\.png$", p)
             if m:
                 return self._file(app.cfg.maps_dir / m.group(1) / "minimap.png")

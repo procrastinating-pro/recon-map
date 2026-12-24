@@ -1,12 +1,14 @@
 import json
 import math
+import struct
+import time
 
 import numpy as np
 import pytest
 
 from tests.fakes import damage_packet, pack_xml, position_packet, write_replay
 from wotmap import packed_xml
-from wotmap.classes import HT, MT, SPG, TD, class_from_tags
+from wotmap.classes import HT, LT, MT, SPG, TD, class_from_tags
 from wotmap.compose import compose, layer_specs
 from wotmap.config import Config
 from wotmap.gamefiles import parse_arena
@@ -301,9 +303,10 @@ def test_live_team_from_spawn(tmp_path):
     assert w.state["team"] == 2 and w.state["source"] == "log+spawn"
 
 
-def test_live_start_position_ignores_finished_replay(replay_file):
-    from wotmap.replay import live_start_position
-    assert live_start_position(replay_file, 101) is None
+def test_live_tail_ignores_finished_replay(replay_file):
+    from wotmap.replay import LiveTail
+    t = LiveTail(replay_file)
+    assert t.poll(101) is False and t.start is None
 
 
 def test_autoupdate_after_battle(tmp_path, replay_file, cfg):
@@ -473,3 +476,218 @@ def test_vehicle_spec_top_config():
     assert shell_range(1000, 9.81, 720, 20) == 720
     # mniejsze podniesienie lufy skraca zasięg arty
     assert shell_range(440, 149, 10000, 30) == pytest.approx(440 ** 2 / 149 * math.sin(math.radians(60)))
+
+
+def test_arrival_times(tmp_path, cfg):
+    from wotmap.compose import arrival_seconds, tactical
+    path = write_replay(tmp_path / "h.wotreplay", HEADER, battle_with_hits())
+    r = read_header(path)
+    g = MapGrid("19_monastery", [-500, -500, 500, 500], 32)
+    tracks, hits = collect(r, cfg)
+    for _ in range(2):   # pojedyncza próbka w komórce to za mało (ARRIVE_MIN_N)
+        add_replay(g, r, tracks, CLASSES, cfg, hits)
+    # nagrywał gracz z drużyny 1: czasy dotarcia tylko dla jego drużyny
+    assert g.arrive_n[0].sum() == 4 and g.arrive_n[1].sum() == 0
+    # MT rusza w t=30 (start bitwy) z 2 m/s: do x=+100 (400 m) dojeżdża po ~200 s
+    t = arrival_seconds(g, 0, [MT])
+    r0, c0 = g.cell(-300, -300)
+    r1, c1 = g.cell(100, -300)
+    assert t[r0, c0] < 10 and 185 <= t[r1, c1] <= 205
+    assert np.isnan(t[g.cell(400, 400)])
+    tac = tactical(g, MT, 2, "all")   # z perspektywy drużyny 2 wróg = drużyna 1
+    assert "enemy" in tac["arrival"] and str(MT) in tac["arrival"]["enemy_by_class"]
+    assert any(s["side"] == "hostile" for s in tac["symbols"])
+    assert g.hit_dist[1, TD].sum() == 4 and g.hit_dist[0, SPG].sum() == 2
+
+
+def _flat_terrain(h=0.0, size=400.0, step=2.0):
+    from wotmap.terrain import Terrain
+    n = int(size * 2 / step) + 1
+    return Terrain(np.full((n, n), h, np.float32), -size, -size, step)
+
+
+def test_terrain_los_and_arty_cover():
+    from wotmap.terrain import arty_cover, viewshed
+    t = _flat_terrain()
+    bounds = [-300, -300, 300, 300]
+    assert viewshed(t, bounds, 0, 0, 250, n=32)[16, 16]
+    # ściana 20 m na x = 50..60: zasłania widok na wschód
+    c0, c1 = int((50 + 400) / 2), int((60 + 400) / 2)
+    t.h[:, c0:c1] = 20
+    vis = viewshed(t, bounds, 0, 0, 280, n=60)
+    row = 30  # z ≈ 0
+    col_e, col_w = int((150 + 300) / 10), int((-150 + 300) / 10)
+    assert not vis[row, col_e] and vis[row, col_w]
+    # arta z zachodu (x=-250): tuż za ścianą (x=70) osłona, przed ścianą (x=-100) brak
+    cover = arty_cover(t, bounds, [(-250.0, 0.0, 1.0)], 300.0, 150.0, n=60)
+    assert cover[row, int((70 + 300) / 10)] == 1.0
+    assert cover[row, int((-100 + 300) / 10)] == 0.0
+
+
+def test_hull_down_ridge():
+    from wotmap.terrain import hull_down
+    t = _flat_terrain()
+    bounds = [-100, -100, 100, 100]
+    n = 20
+    dirs = np.zeros((n, n, 2)); dirs[..., 0] = 1.0     # wróg na wschodzie
+    xs = t.x0 + np.arange(t.h.shape[1]) * t.step
+    t.h[:, (xs >= 8) & (xs <= 12)] = 1.5             # niski grzbiet 1,5 m na x ≈ 10
+    hd = hull_down(t, bounds, dirs)
+    row = n // 2
+    col_hd = int((0 + 100) / 10)    # komórka x ∈ [0, 10): grzbiet 4–16 m przed nami
+    col_far = int((-60 + 100) / 10)
+    assert hd[row, col_hd] > 0.5 and hd[row, col_far] == 0
+
+
+def test_vehicle_armor_and_shells():
+    from wotmap.gamefiles import _Names, _vehicle_spec, shell_index
+    armor = lambda *v: [Node("armor", children=[Node(f"armor_{i}", str(x)) for i, x in enumerate(v, 1)]),
+                        Node("primaryArmor", "armor_1 armor_2 armor_3")]
+    veh = Node("root", children=[
+        Node("hull", children=[*armor(100, 80, 60), Node("maxHealth", "1200")]),
+        Node("turrets0", children=[Node("T", children=[
+            *armor(150, 90, 0), Node("maxHealth", "300"), Node("circularVisionRadius", "380"),
+            Node("guns", children=[Node("_g", "shared")])])]),
+        Node("invisibility", children=[Node("still", "0.12"), Node("moving", "0.06")]),
+    ])
+    shared = Node("shared", children=[Node("_g", children=[Node("level", "8"), Node("reloadTime", "7.5"),
+        Node("shots", children=[Node("_ap", children=[Node("speed", "1000"), Node("gravity", "9.81"),
+                                                      Node("maxDistance", "720"), Node("piercingPower", "212 195")])])])])
+    shells = shell_index(Node("root", children=[Node("_ap", children=[
+        Node("kind", "ARMOR_PIERCING"), Node("caliber", "88"), Node("damage", children=[Node("armor", "240")])])]))
+    names = _Names.__new__(_Names)
+    names.get = lambda ref, fallback: fallback
+    spec = _vehicle_spec(veh, shared, names, shells)
+    assert spec["hp"] == 1500 and spec["armor"] == {"hull": [100, 80, 60], "turret": [150, 90, 0]}
+    assert spec["camo"] == [0.12, 0.06] and spec["reload"] == 7.5
+    assert spec["shells"][0] == {"kind": "AP", "pen": [212, 195], "damage": 240, "caliber": 88.0, "speed": 1000.0}
+
+
+def test_arty_reach_behind_wall():
+    from wotmap.terrain import arty_reach
+    t = _flat_terrain()
+    bounds = [-300, -300, 300, 300]
+    xs = t.x0 + np.arange(t.h.shape[1]) * t.step
+    t.h[:, (xs >= 100) & (xs <= 110)] = 40       # wysoka ściana na wschód od arty
+    g = arty_reach(t, bounds, -250, 0, speed=300.0, gravity=150.0, elevation=45, n=60)
+    row = 30
+    col = lambda x: int((x + 300) / 10)
+    assert g[row, col(0)] == 1        # otwarty teren przed ścianą: doleci
+    assert g[row, col(120)] == 2      # tuż za ścianą: tor zasłonięty
+    # zasięg 300²/150 = 600 m od x=-250: poza nim (x > 350) już poza mapą; sprawdź blisko granicy
+    g2 = arty_reach(t, bounds, -250, 0, speed=200.0, gravity=150.0, elevation=45, n=60)
+    assert g2[row, col(200)] == 0     # 450 m > 200²/150 ≈ 267 m: poza zasięgiem
+    # mniejsze podniesienie lufy (10°) skraca zasięg
+    g3 = arty_reach(t, bounds, -250, 0, speed=300.0, gravity=150.0, elevation=10, n=60)
+    assert g3[row, col(50)] == 0 and g[row, col(50)] == 1
+
+
+# ---------- budynki, skład bitwy, pozycja na żywo, plan ----------
+
+def _arena_entry(name: str, nation: int, veh: int, team: int) -> bytes:
+    """Wpis listy areny jak w kliencie 2.4: … u8+descriptor, u8+nick, u8+nick widoczny, u8 drużyna …"""
+    if veh > 255:
+        cd = bytes([(nation << 4) | 3]) + struct.pack("<H", veh)
+    else:
+        cd = bytes([(nation << 4) | 1, veh])
+    cd += bytes(range(12)) + b"\x00"   # 6 modułów po u16 + flagi
+    nm = name.encode()
+    return (b"\x40\xb3\xc4\x00\x00\x01\x04\x04\x10\xda\x0a" + bytes([len(cd)]) + cd + bytes([len(nm)]) + nm
+            + bytes([len(nm)]) + nm + bytes([team]) + b"\x00\x00\x3c\xc1\xdc\x1d\x00\x00\x00\x00")
+
+
+def _arena_packet(clock=0.0):
+    from wotmap.replay import ARENA_PACKET
+    body = b"\x2b\x15\x00\x00\x0c\x8d\x00\x01\x01\xfa\xbe\x8e" + b"".join([
+        _arena_entry("Ally_1", 1, 35, 1),       # germany:G49_G_Panther (id 35)
+        _arena_entry("Foe_2", 2, 277, 2),       # usa, 2-bajtowe id 277
+        _arena_entry("Foe_3", 0, 1, 2),
+    ]) + b"\x00" * 200
+    return ARENA_PACKET, clock, body
+
+
+def test_arena_roster_parse():
+    from wotmap.replay import parse_arena_roster
+    _, _, body = _arena_packet()
+    known = {(35 << 8) | 0x11, (277 << 8) | 0x21, (1 << 8) | 0x01}
+    got = {e.name: e for e in parse_arena_roster(body, known)}
+    assert set(got) == {"Ally_1", "Foe_2", "Foe_3"}
+    assert got["Ally_1"].vehicle_type == 8977 and got["Ally_1"].team == 1
+    assert got["Foe_2"].vehicle_type == (277 << 8) | 0x21 and got["Foe_2"].team == 2
+
+
+def test_live_tail_roster_and_position(tmp_path):
+    from wotmap.replay import LiveTail
+    path = tmp_path / "temp.wotreplay"
+    path.write_bytes(_raw_stream([_arena_packet(), position_packet(1.0, 777, 20, 380), position_packet(1.0, 555, 0, 0)]))
+    t = LiveTail(path)
+    assert t.poll(777, track=False)
+    assert len(t.roster) == 3 and t.start == (20.0, 380.0) and t.pos is None
+    with path.open("ab") as f:  # dopisane w trakcie bitwy: czytamy tylko nowe bajty
+        f.write(_raw_stream([position_packet(5.0, 777, 60, 300), position_packet(5.0, 555, 1, 1)]))
+    assert t.poll(777, track=True)
+    assert t.start == (20.0, 380.0) and t.pos == (60.0, 300.0, 5.0)
+
+
+def test_live_state_has_roster(tmp_path):
+    (tmp_path / "replays").mkdir()
+    mdir = tmp_path / "maps" / "19_monastery"
+    mdir.mkdir(parents=True)
+    (mdir / "meta.json").write_text(json.dumps({"bases": {"1": [[0, -400]], "2": [[0, 400]]}}))
+    log = tmp_path / "game.log"
+    log.write_text(LOG_HANGAR)
+    ids = {8977: "germany:G49_G_Panther", (277 << 8) | 0x21: "usa:A197_Jezevec", 257: "ussr:R04_T-34"}
+    classes = {"germany:G49_G_Panther": MT, "usa:A197_Jezevec": LT, "ussr:R04_T-34": MT}
+    w = LiveWatcher(tmp_path, classes, vehicle_ids=ids, maps_dir=tmp_path / "maps")
+    w.poll_once()
+    (tmp_path / "replays" / "temp.wotreplay").write_bytes(
+        _raw_stream([_arena_packet(), position_packet(1.0, 777, 0, -380)]))
+    with log.open("a") as f:
+        f.write(LOG_LOAD + "[2026-12-23 08:00:31.025] [INFO] [Main] [SCRIPT] [Avatar] [INIT_STEPS] "
+                           "Avatar.set_playerVehicleID 777\n")
+    w.poll_once()
+    s = w.state
+    assert s["team"] == 1 and s["spawn"] == [0.0, -380.0] and "position" not in s
+    assert [r["name"] for r in s["roster"]["allies"]] == ["Ally_1"]
+    assert {r["vehicle"] for r in s["roster"]["enemies"]} == {"usa:A197_Jezevec", "ussr:R04_T-34"}
+    w.track_until = time.time() + 10   # opcja "moja pozycja na żywo"
+    w.poll_once()
+    assert w.state["position"] == [0.0, -380.0]
+
+
+def test_obstacles_block_los_and_arty():
+    from wotmap.terrain import Terrain, arty_reach, viewshed
+    t = _flat_terrain()
+    obs = np.full_like(t.h, np.nan)
+    xs = t.x0 + np.arange(t.h.shape[1]) * t.step
+    obs[:, (xs >= 100) & (xs <= 110)] = 40.0   # budynek 40 m (wierzch n.p.m.), grunt płaski
+    tb = Terrain(t.h, t.x0, t.z0, t.step, obs)
+    bounds = [-300, -300, 300, 300]
+    col = lambda x: int((x + 300) / 10)
+    assert arty_reach(t, bounds, -250, 0, 300.0, 150.0, 45, n=60)[30, col(120)] == 1   # bez budynku
+    assert arty_reach(tb, bounds, -250, 0, 300.0, 150.0, 45, n=60)[30, col(120)] == 2  # za budynkiem
+    assert not viewshed(tb, bounds, 0, 0, 280, n=60)[30, col(150)]
+    # strzelec stojący przy samym budynku nie jest przez niego "zablokowany" na starcie toru
+    assert viewshed(tb, bounds, 98, 0, 280, n=60)[30, col(-100)]
+
+
+def test_keep_model_filter():
+    from wotmap.gamefiles import _keep_model
+    assert _keep_model("content/Buildings/hd_bld_SU_209_VHouse/normal/lod0/x.primitives", (7, 6, 5)) == "b"
+    assert _keep_model("content/GatesAndFences/hd_gaf_026_WoodFence/x.primitives", (5, 2.5, 0.3)) is None
+    assert _keep_model("content/Environment/hd_env_EU_001_Cliff_rocks/x.primitives", (20, 15, 20)) is None
+    assert _keep_model("content/Buildings/tiny/x.primitives", (1, 1, 1)) is None
+
+
+def test_arty_plan_cover(tmp_path, cfg):
+    from wotmap.compose import tactical
+    g = MapGrid("19_monastery", [-300, -300, 300, 300], 60)
+    positions = np.zeros((60, 60)); positions[30, 10] = 1.0
+    targets = np.zeros((60, 60)); targets[30, 20] = 1.0; targets[30, 50] = 1.0
+    t = _flat_terrain()
+    xs = t.x0 + np.arange(t.h.shape[1]) * t.step
+    t.h[:, (xs >= 150) & (xs <= 160)] = 40       # ściana przed drugim celem
+    out = tactical(g, SPG, 1, "all", t, None, positions, targets, (300.0, 150.0, 45.0))
+    p1 = next(s for s in out["symbols"] if s.get("label") == "P1")
+    assert p1["cover"] == 50 and p1["blocked"] == 50
+    assert out["auto_reach"]["label"] == "P1" and out["no_enemy_arty"] is True

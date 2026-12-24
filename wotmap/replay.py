@@ -16,6 +16,7 @@ nic nie znajduje, uruchom `python -m wotmap inspect <replay>` i dopasuj je.
 from __future__ import annotations
 
 import json
+import re
 import struct
 import zlib
 from collections import Counter
@@ -234,26 +235,156 @@ def read_battle(replay: Replay, packet_type: int = POSITION_PACKET, offset: int 
     return Battle(positions, hits)
 
 
-def live_start_position(path: Path, vehicle_id: int, max_bytes: int = 16 * 1024 * 1024):
-    """Pierwsza pozycja (x, z) pojazdu z trwającego nagrania.
+# ---------- skład drużyn (lista pojazdów areny) ----------
 
-    W trakcie bitwy temp.wotreplay to surowy, nieszyfrowany strumień pakietów bez
-    nagłówka JSON (nagłówek i szyfrowanie gra dopisuje na końcu bitwy).
-    Sprawdzone na kliencie 2.4.2."""
+ARENA_PACKET = 0x32       # lista pojazdów areny, wysyłana na starcie (ekran ładowania)
+NAME_RE = re.compile(rb"[A-Za-z0-9_]{2,24}")
+
+
+@dataclass
+class RosterEntry:
+    name: str
+    vehicle_type: int    # compactDescr pojazdu (bez modułów): (id << 8) | (nacja << 4) | 1
+    team: int
+
+
+def parse_arena_roster(payload: bytes, known_types=None) -> list[RosterEntry]:
+    """Pojazdy z listy areny. Każdy wpis zawiera po kolei:
+    u8 długość + compact descriptor, u8 + nick, u8 + nick widoczny (fakeName), u8 drużyna.
+
+    Descriptor zaczyna się bajtem (nacja << 4) | 1 i 1-bajtowym id pojazdu, albo
+    (nacja << 4) | 3 i 2-bajtowym id (little-endian) dla id > 255, dalej 6 modułów po u16.
+    Sprawdzone na kliencie 2.4 na wszystkich pojazdach replayów (zgodne z nagłówkiem JSON)."""
+    out: dict[str, tuple[int, RosterEntry]] = {}
+    n = len(payload)
+    for i in range(n - 8):
+        cd_len = payload[i]
+        if not 3 <= cd_len <= 64:
+            continue
+        head = payload[i + 1]
+        if head & 0x0F == 1:
+            veh, size = payload[i + 2], 2
+        elif head & 0x0F == 3:
+            veh, size = payload[i + 2] | (payload[i + 3] << 8), 3
+        else:
+            continue
+        # za nagłówkiem: podwozie, silnik, zbiornik, radio, wieża, działo (u16) + bajt flag
+        if cd_len < size + 13:
+            continue
+        code = (veh << 8) | (head & 0xF0) | 1
+        if known_types is not None and code not in known_types:
+            continue
+        j = i + 1 + cd_len
+        if j >= n or not 2 <= payload[j] <= 24:
+            continue
+        name = payload[j + 1:j + 1 + payload[j]]
+        k = j + 1 + payload[j]
+        if k >= n or not NAME_RE.fullmatch(name) or not 2 <= payload[k] <= 24:
+            continue
+        shown = payload[k + 1:k + 1 + payload[k]]
+        t = k + 1 + payload[k]
+        if t >= n or not NAME_RE.fullmatch(shown) or payload[t] not in (1, 2):
+            continue
+        # ten sam wpis może pasować do kilku "długości" przed nickiem: właściwa jest najkrótsza
+        # (pętla idzie od lewej, więc późniejszy kandydat z tym samym końcem ją nadpisuje)
+        prev = out.get(shown.decode("ascii"))
+        if prev is None or prev[0] == j:
+            out[shown.decode("ascii")] = (j, RosterEntry(shown.decode("ascii"), code, payload[t]))
+    return [e for _, e in out.values()]
+
+
+def read_roster(packets, known_types=None, until_s: float = 30.0) -> list[RosterEntry]:
+    """Skład obu drużyn: pierwsza (największa) lista areny z początku nagrania."""
+    best: list[RosterEntry] = []
+    for ptype, clock, payload in packets:
+        if clock > until_s:
+            break
+        if ptype == ARENA_PACKET and len(payload) > 200:
+            got = parse_arena_roster(payload, known_types)
+            if len(got) > len(best):
+                best = got
+            if len(best) >= 30:
+                break
+    return best
+
+
+def live_roster(path: Path, known_types=None, max_bytes: int = 8 * 1024 * 1024) -> list[RosterEntry]:
+    """Skład z trwającego nagrania: to samo, co gra pokazuje na ekranie ładowania i w panelach drużyn."""
     with Path(path).open("rb") as f:
         data = f.read(max_bytes)
     if len(data) < 12 or struct.unpack_from("<I", data)[0] == REPLAY_MAGIC:
-        return None
-    need = POSITION_OFFSET + 12
-    for ptype, _clock, payload in iter_raw_packets(data):
-        if ptype != POSITION_PACKET or len(payload) < need:
-            continue
-        if struct.unpack_from("<I", payload, 0)[0] != vehicle_id:
-            continue
-        x, y, z = struct.unpack_from("<fff", payload, POSITION_OFFSET)
-        if (x, y, z) != (0.0, 0.0, 0.0) and abs(x) < MAX_COORD and abs(z) < MAX_COORD:
-            return x, z
-    return None
+        return []
+    return read_roster(iter_raw_packets(data), known_types)
+
+
+class LiveTail:
+    """Przyrostowe czytanie trwającego nagrania (temp.wotreplay): co sekundę tylko nowe bajty.
+
+    Zbiera wyłącznie: skład drużyn (lista areny, jawna na ekranie ładowania), pierwszą pozycję
+    Twojego pojazdu (spawn) i jego bieżącą pozycję, udostępnianą tylko gdy `track` = True.
+    Pozycji innych pojazdów nie zapamiętuje."""
+
+    READ_MAX = 32 * 1024 * 1024
+
+    def __init__(self, path: Path, known_types=None):
+        self.path = Path(path)
+        self.known_types = known_types
+        self.reset()
+
+    def reset(self) -> None:
+        self._off = 0
+        self._ident = None
+        self.vehicle_id: int | None = None
+        self.roster: list[RosterEntry] = []
+        self.start: tuple[float, float] | None = None
+        self._last: tuple[float, float, float] | None = None
+        self.pos: tuple[float, float, float] | None = None   # x, z, czas bitwy [s]; tylko przy track
+
+    def poll(self, vehicle_id: int | None, track: bool = False) -> bool:
+        """Czyta nowe pakiety. False = brak trwającego nagrania."""
+        try:
+            st = self.path.stat()
+        except OSError:
+            self.reset()
+            return False
+        ident = (st.st_ino, st.st_dev)
+        if ident != self._ident or st.st_size < self._off or vehicle_id != self.vehicle_id:
+            self.reset()
+            self._ident, self.vehicle_id = ident, vehicle_id
+        if st.st_size <= self._off:
+            self.pos = self._last if track else None
+            return st.st_size > 0
+        with self.path.open("rb") as f:
+            if self._off == 0:
+                head = f.read(4)
+                if len(head) < 4 or struct.unpack("<I", head)[0] == REPLAY_MAGIC:
+                    return False  # gotowy replay (nagłówek + szyfrowanie) = bitwa się skończyła
+                f.seek(0)
+            else:
+                f.seek(self._off)
+            data = f.read(min(st.st_size - self._off, self.READ_MAX))
+        off, n = 0, len(data)
+        need = POSITION_OFFSET + 12
+        while off + 12 <= n:
+            size, ptype, clock = struct.unpack_from("<IIf", data, off)
+            if off + 12 + size > n:
+                break
+            payload = data[off + 12: off + 12 + size]
+            off += 12 + size
+            if ptype == POSITION_PACKET and vehicle_id is not None and len(payload) >= need:
+                if struct.unpack_from("<I", payload, 0)[0] == vehicle_id:
+                    p = _position(payload, POSITION_OFFSET)
+                    if p is not None:
+                        if self.start is None:
+                            self.start = (p[0], p[2])
+                        self._last = (p[0], p[2], clock)
+            elif ptype == ARENA_PACKET and len(payload) > 200 and len(self.roster) < 30:
+                got = parse_arena_roster(payload, self.known_types)
+                if len(got) > len(self.roster):
+                    self.roster = got
+        self._off += off
+        self.pos = self._last if track else None
+        return True
 
 
 def packet_histogram(replay: Replay) -> Counter:

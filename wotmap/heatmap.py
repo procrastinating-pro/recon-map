@@ -6,7 +6,11 @@ Dla każdej mapy trzymamy tablicę:
          3 = obrażenia zadane z tej komórki [HP], 4 = zniszczenia w tej komórce [szt.]
   team:  0 = drużyna 1 (spawn 1), 1 = drużyna 2
   row 0 = północ (góra minimapy)
-oraz counts[team, class] = ile pojazdów danej klasy jest w danych (wiarygodność).
+oraz counts[team, class] = ile pojazdów danej klasy jest w danych (wiarygodność),
+  arrive[team, class, przedział 10 s, row, col] = ilu pojazdów pierwszy raz dotarło do komórki
+      w danym czasie od startu (tylko drużyna nagrywającego: sojuszników widać zawsze, wrogów nie),
+  arrive_n[team, class] = ilu pojazdów dotyczą te czasy,
+  hit_dist[team, class, przedział 25 m] = dystanse, z których dana klasa trafiała.
 
 Uwaga: wrogów widać w replayu tylko, gdy byli wykryci, więc dane o wrogach
 pokazują "gdzie zwykle się ich wykrywa". Dla celów arty to właściwie to samo.
@@ -31,7 +35,7 @@ from .classes import CLASSES
 from .config import Config
 from .replay import Hit, Replay, ReplayError, read_battle, read_header
 
-FORMAT = 2          # zmiana układu danych = pełna przebudowa (wot.sh robi to sam)
+FORMAT = 3          # zmiana układu danych = pełna przebudowa (wot.sh robi to sam)
 PHASES = ("early", "mid", "late")
 KINDS = ("occ", "stat", "good", "dmg", "death")
 OCC, STAT, GOOD, DMG, DEATH = range(len(KINDS))
@@ -39,6 +43,11 @@ MAX_GAP = 2.0       # maks. sekundy przypisane jednej próbce (wróg znika z wid
 START_MOVE = 5.0    # ruch (m), który uznajemy za koniec odliczania
 HIT_POS_S = 3       # pozycja strzelca/ofiary: najbliższa próbka w tym oknie [s]
 PARALLEL_MIN = 12   # od tylu replayów czytamy je równolegle
+ARRIVE_BIN = 10     # [s] przedział czasów dotarcia
+ARRIVE_MAX = 300    # [s] dalej nie liczymy (po 5 min to już nie jest "dojazd")
+ARRIVE_GAP = 10     # [s] dziurę w próbkach do tylu sekund wypełniamy linią prostą
+DIST_BIN = 25       # [m] przedział dystansu trafień
+DIST_BINS = 40      # do 1000 m
 
 
 class MapGrid:
@@ -49,6 +58,9 @@ class MapGrid:
         self.data = np.zeros((len(KINDS), 2, len(CLASSES), len(PHASES), grid, grid), np.float32)
         self.battles = np.zeros(2, np.int32)  # ile replayów nagrano z każdego spawnu
         self.counts = np.zeros((2, len(CLASSES)), np.int32)  # ile pojazdów każdej klasy w danych
+        self.arrive = np.zeros((2, len(CLASSES), ARRIVE_MAX // ARRIVE_BIN, grid, grid), np.uint32)
+        self.arrive_n = np.zeros((2, len(CLASSES)), np.int32)
+        self.hit_dist = np.zeros((2, len(CLASSES), DIST_BINS), np.int32)
 
     def cell(self, x: float, z: float) -> tuple[int, int] | None:
         min_x, min_z, max_x, max_z = self.bounds
@@ -63,7 +75,8 @@ class MapGrid:
         tmp = path.with_suffix(".tmp")
         with tmp.open("wb") as f:  # zapis atomowy: serwer może właśnie czytać ten plik
             np.savez_compressed(f, data=self.data, bounds=np.array(self.bounds), battles=self.battles,
-                                counts=self.counts, format=np.array(FORMAT))
+                                counts=self.counts, arrive=self.arrive, arrive_n=self.arrive_n,
+                                hit_dist=self.hit_dist, format=np.array(FORMAT))
         os.replace(tmp, path)
 
     @classmethod
@@ -73,8 +86,9 @@ class MapGrid:
             data = f["data"]
             g.data[: data.shape[0]] = data  # starszy format: brakujące rodzaje zostają puste
             g.battles = f["battles"]
-            if "counts" in f:
-                g.counts = f["counts"]
+            for key in ("counts", "arrive", "arrive_n", "hit_dist"):
+                if key in f and f[key].shape == getattr(g, key).shape:
+                    setattr(g, key, f[key])
         return g
 
 
@@ -161,6 +175,39 @@ def battle_start(tracks) -> float:
     return 0.0 if best is math.inf else float(best)
 
 
+def _add_arrival(grid: MapGrid, team: int, cls: int, secs: list[int], pts: list, t0: float) -> None:
+    """Pierwsza chwila, w której pojazd był w każdej komórce (z wypełnianiem krótkich dziur)."""
+    first: dict[tuple[int, int], float] = {}
+    min_x, min_z, max_x, max_z = grid.bounds
+    step = 0.5 * min(max_x - min_x, max_z - min_z) / grid.grid  # pół komórki
+    prev = None
+    for s, (x, z) in zip(secs, pts):
+        t = s - t0
+        if t < 0:
+            prev = (t, x, z)
+            continue
+        if t > ARRIVE_MAX:
+            break
+        if prev is not None and prev[0] >= 0 and t - prev[0] <= ARRIVE_GAP:
+            pt, px, pz = prev
+            n = max(1, int(math.hypot(x - px, z - pz) / step))
+            for i in range(1, n):
+                f = i / n
+                cell = grid.cell(px + (x - px) * f, pz + (z - pz) * f)
+                if cell and cell not in first:
+                    first[cell] = pt + (t - pt) * f
+        cell = grid.cell(x, z)
+        if cell and cell not in first:
+            first[cell] = t
+        prev = (t, x, z)
+    if not first:
+        return
+    grid.arrive_n[team, cls] += 1
+    nb = grid.arrive.shape[2]
+    for (r, c), t in first.items():
+        grid.arrive[team, cls, min(int(t // ARRIVE_BIN), nb - 1), r, c] += 1
+
+
 def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], cfg: Config,
                hits: list[Hit] = ()) -> dict:
     stats = {"vehicles": 0, "unknown_class": 0, "samples": 0, "hits": 0, "kills": 0}
@@ -178,6 +225,7 @@ def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], c
         team = info.get("team", 0) - 1
         return (team, cls) if cls is not None and team in (0, 1) else (None, None)
 
+    recorder_team = (replay.player_team or 0) - 1
     for vid, tr in tracks.items():
         team, cls = team_cls(vid)
         if cls is None:
@@ -187,6 +235,8 @@ def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], c
         grid.counts[team, cls] += 1
         secs = sorted(tr)
         pts = [tr[s] for s in secs]
+        if team == recorder_team:
+            _add_arrival(grid, team, cls, secs, pts, t0)
         survived = alive.get(vid) if alive else None
         if survived is None:
             survived = secs[-1] >= last - 10
@@ -226,6 +276,10 @@ def add_replay(grid: MapGrid, replay: Replay, tracks, classes: dict[str, int], c
         if cell:
             grid.data[DMG, team, cls, ph, cell[0], cell[1]] += h.damage
             stats["hits"] += 1
+            vpos = _position_at(tracks.get(h.victim, {}), h.clock)
+            if vpos:
+                b = int(math.hypot(pos[0] - vpos[0], pos[1] - vpos[1]) // DIST_BIN)
+                grid.hit_dist[team, cls, min(b, DIST_BINS - 1)] += 1
         if h.new_health <= 0:
             team, cls = team_cls(h.victim)
             pos = _position_at(tracks.get(h.victim, {}), h.clock) if cls is not None else None
@@ -276,6 +330,9 @@ def build(replay_files: list[Path], cfg: Config, append: bool = False, log=print
 def _build(replay_files, cfg, append, log, source) -> dict:
     classes = json.loads(cfg.classes_file.read_text())
     names = json.loads(cfg.names_file.read_text()) if cfg.names_file.exists() else {}
+    seen_file = cfg.data_dir / "vehicle_seen.json"
+    # jak często dany pojazd trafia się w bitwach (do macierzy starć: typowi przeciwnicy)
+    seen: dict[str, int] = json.loads(seen_file.read_text()) if append and seen_file.exists() else {}
     grids: dict[str, MapGrid] = {}
     used = skipped = no_pos = hits = 0
     maps_used: list[str] = []
@@ -307,6 +364,10 @@ def _build(replay_files, cfg, append, log, source) -> dict:
                     log(f"  UWAGA: brak meta dla {name}, granice zgadnięte: {bounds}")
                 grids[name] = MapGrid(name, bounds, cfg.grid)
         st = add_replay(grids[name], replay, tracks, classes, cfg, battle_hits)
+        for info in replay.vehicles.values():
+            vt = info.get("vehicleType")
+            if vt:
+                seen[vt] = seen.get(vt, 0) + 1
         hits += st["hits"]
         used += 1
         maps_used.append(names.get(name, name))
@@ -322,6 +383,7 @@ def _build(replay_files, cfg, append, log, source) -> dict:
         (cfg.heatmaps_dir / ".format").write_text(str(FORMAT))
     cfg.names_file.parent.mkdir(parents=True, exist_ok=True)
     cfg.names_file.write_text(json.dumps(names, indent=1, ensure_ascii=False))
+    seen_file.write_text(json.dumps(seen, sort_keys=True))
 
     summary = {"time": time.time(), "battles": used, "maps": sorted(set(maps_used)),
                "source": source, "full": not append}

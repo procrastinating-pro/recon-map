@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from .replay import ReplayError, live_start_position, read_header
+from .replay import LiveTail, ReplayError, read_header
 
 TEMP_NAME = "temp.wotreplay"
 LOG_NAME = "game.log"
@@ -59,6 +59,10 @@ class LiveWatcher(threading.Thread):
         self._log_vehicle: str | None = None
         self._log_vid: int | None = None
         self._spawn_team: dict[tuple, int | None] = {}
+        # trwające nagranie: skład, spawn, (opcjonalnie) Twoja pozycja
+        self._tail = LiveTail(self.game_dir / "replays" / TEMP_NAME, set(self.vehicle_ids) or None) \
+            if self.game_dir else None
+        self.track_until = 0.0   # do kiedy klient prosi o Twoją bieżącą pozycję (opcja w panelu)
         # stan z temp.wotreplay
         self._replay_key: tuple | None = None
         self._replay_started: float | None = None
@@ -169,10 +173,7 @@ class LiveWatcher(threading.Thread):
         if not bases.get("1") or not bases.get("2"):
             self._spawn_team[key] = None  # tryb bez baz (np. szturm), nie zgadujemy
             return None
-        try:
-            pos = live_start_position(self.game_dir / "replays" / TEMP_NAME, self._log_vid)
-        except OSError:
-            pos = None
+        pos = self._tail.start if self._tail is not None else None
         if pos is None:
             return None  # spróbujemy za sekundę
         dist = {int(t): min(math.hypot(pos[0] - bx, pos[1] - bz) for bx, bz in pts)
@@ -197,6 +198,13 @@ class LiveWatcher(threading.Thread):
             # bez logu: tylko temp.wotreplay
             battle_map = r.map_name if r is not None else None
             started = self._replay_started
+
+        tail_ok = False
+        if battle_map and self._tail is not None and log_ok:
+            try:
+                tail_ok = self._tail.poll(self._log_vid, track=time.time() < self.track_until)
+            except OSError:
+                tail_ok = False
 
         if not battle_map:
             if self._state.get("status") == "battle":
@@ -227,8 +235,29 @@ class LiveWatcher(threading.Thread):
             started=started or time.time(),
             source=source,
         )
+        if tail_ok:
+            t = self._tail
+            if t.start is not None:
+                state["spawn"] = [round(t.start[0], 1), round(t.start[1], 1)]
+            if t.pos is not None:
+                state["position"] = [round(t.pos[0], 1), round(t.pos[1], 1)]
+                state["battle_time"] = round(t.pos[2], 1)
+            if t.roster:
+                state["roster"] = self._roster(t.roster, team)
         if state != self._state:
             self._set(**state)
+
+    def _roster(self, entries, team: int | None) -> dict:
+        """Skład obu drużyn (jak na ekranie ładowania). Bez znanej drużyny: tylko podział 1/2."""
+        rows = []
+        for e in entries:
+            tag = self.vehicle_ids.get(e.vehicle_type)
+            rows.append({"name": e.name, "vehicle": tag, "class": self.classes.get(tag or ""), "team": e.team})
+        if team is None:
+            return {"team": None, "allies": [], "enemies": [],
+                    "teams": {str(t): [r for r in rows if r["team"] == t] for t in (1, 2)}}
+        return {"team": team, "allies": [r for r in rows if r["team"] == team],
+                "enemies": [r for r in rows if r["team"] != team]}
 
     def run(self) -> None:
         if self.game_dir is None:
