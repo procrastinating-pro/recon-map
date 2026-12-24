@@ -10,12 +10,14 @@ Code comments, docstrings, CLI/log output, UI text, README and commit messages a
 
 Update this section when something here changes; check `git log` and the releases page if it looks old.
 
-- **Released:** 0.3.1 (`.deb` and Windows installer), which adds to 0.3.0 only docs and a clearer artillery "shell does not reach" overlay (grey, striped, outlined; enemy-artillery cover drawn as an outline only). 0.3.0 brought the command-post look, weighting of the player's class by each vehicle's own tier (`FORMAT` 5), vehicle name and tier in the battle banner.
-- **Decision: no new map features for now, collect data first.** The local data has 96 battles on 41 maps (at most 5 on one map); maps become useful from about 30 battles each. Importing other players' replays is the fastest way there.
+- **Released:** 0.3.1 (`.deb` and Windows installer), which adds to 0.3.0 only docs and a clearer artillery "shell does not reach" overlay (grey, striped, outlined; enemy-artillery cover drawn as an outline only). 0.3.0 brought the command-post look, weighting of the player's class by each vehicle's own tier (`FORMAT` 5), vehicle name and tier in the battle banner. `main` is ahead of 0.3.1 only in the README and `.github/FUNDING.yml`.
+- **Decision: no new map features for now, collect data first.** The local data has 97 battles on 41 maps (at most 5 on one map); maps become useful from about 30 battles each. Importing other players' replays is the fastest way there.
 - **Waiting for more data:** a won/lost filter or extra weight for wins. `won` is already stored per battle but unused, so this is a new weight function, not a format change.
 - **Open:**
-  - The 0.3.0 release page still has only the auto-generated changelog link. The Polish notes are in `dist/opis-0.3.0/nowosci-0.3.0.md` (git-ignored, local only). `gh` is not installed, and the owner does not want to log in with it, so they have to be pasted by hand.
-  - The new look has been checked in headless Firefox with simulated battles; the user has seen the banner in a real battle, but the clock and the rest are not confirmed.
+  - The 0.3.1 release page has only the auto-generated changelog link. The Polish notes are in `dist/opis-0.3.1/nowosci-0.3.1.md` (git-ignored, local only). The owner pastes release notes by hand: `gh` is not installed and they do not want to log in with it.
+  - The new look and the artillery overlay have been checked in headless Firefox with simulated battles. In real battles the owner has confirmed only the banner, not the clock or the readability of the overlay.
+  - The README now asks for sponsorship (GitHub Sponsors, `procrastinating-pro`) and also shows Wargaming's minimaps. Nobody has checked Wargaming's rules for fan projects that take donations; the fallback is screenshots of the demo map.
+- **Idea, not agreed yet:** keep release notes in a file in the repo and have `installers.yml` use it instead of `--generate-notes`.
 - **After a game patch:** check that new battles still get added (see "Replay format").
 
 ## Commands
