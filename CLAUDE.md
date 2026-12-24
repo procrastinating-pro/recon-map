@@ -15,7 +15,6 @@ Update this section when something here changes; check `git log` and the release
 - **Waiting for more data:** a won/lost filter or extra weight for wins. `won` is already stored per battle but unused, so this is a new weight function, not a format change.
 - **Open:**
   - The 0.3.0 release page still has only the auto-generated changelog link. The Polish notes are in `dist/opis-0.3.0/nowosci-0.3.0.md` (git-ignored, local only). `gh` is not installed, so they have to be pasted by hand or after `gh auth login`.
-  - The comment on `replays_dirs` in `config.example.toml` is outdated: `build` reads the archive, the imports and `replays_dirs`, not `<game_dir>/replays` by default.
   - The new look has been checked in headless Firefox with simulated battles; the user has seen the banner in a real battle, but the clock and the rest are not confirmed.
 - **After a game patch:** check that new battles still get added (see "Replay format").
 

@@ -3,7 +3,8 @@
 # Katalog gry (ten z WorldOfTanks.exe). `python -m wotmap locate` pomoże go znaleźć.
 game_dir = "~/Games/world-of-tanks/drive_c/Games/World_of_Tanks_EU"
 
-# Skąd brać replaye do budowy heatmap (domyślnie <game_dir>/replays).
+# Dodatkowe katalogi (albo pliki) z replayami do budowy heatmap. Archiwum Twoich bitew
+# (data/replays_archive) i importy (data/replays_import) są czytane zawsze, więc zwykle zostaje puste.
 replays_dirs = []
 
 data_dir = "data"
