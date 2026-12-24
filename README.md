@@ -1,8 +1,15 @@
-# wot-map-helper
+# recon-map
 
 Heatmapy pozycji w **World of Tanks** dla każdej klasy (LT/MT/HT/TD/SPG), budowane z replayów
 i wyświetlane w przeglądarce (drugi monitor / telefon). Aplikacja sama wykrywa trwającą bitwę
 (mapa, spawn, Twój czołg) i przełącza widok.
+
+> **Nieoficjalne narzędzie fanowskie.** Projekt nie jest związany z Wargaming.net, nie jest przez
+> nią wspierany ani zatwierdzony. „World of Tanks” i „Wargaming” to znaki towarowe Wargaming.net.
+> Repozytorium zawiera wyłącznie kod. Minimapy, mapy wysokości i parametry pojazdów program
+> wyciąga lokalnie z Twojej instalacji gry (`data/`, poza repo). Nie rozpowszechniaj ich,
+> bo należą do Wargaming. Używasz na własną odpowiedzialność; zasady gry opisuje sekcja
+> [Zgodność z zasadami gry](#zgodność-z-zasadami-gry).
 
 ## Warstwy
 
@@ -281,6 +288,10 @@ częstego typu pakietu i ustaw `position_packet` / `position_offset` w `config.t
   uwzględniane: z góry arta strzela dalej, pod górę bliżej.
 - Import nie rozróżnia trybów bitwy: szturm i bitwa spotkaniowa mieszają się ze standardem.
 - Skład bitwy i pozycja na żywo wymagają włączonego nagrywania replayów (jak drużyna ze spawnu).
+
+## Licencja
+
+Kod: MIT (plik `LICENSE`). Licencja nie obejmuje plików gry ani danych z nich wyciągniętych.
 
 ## Struktura
 
