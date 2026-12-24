@@ -197,10 +197,11 @@ async function pollLive() {
   el.className = `live ${st.live.status}`;
   const L = st.live;
   if (L.status === "battle") {
-    const cls = st.meta.classes[L.vehicle_class];
+    const cls = st.meta.classes[L.vehicle_class], spec = st.specs[L.vehicle];
+    const who = spec ? vehicleLabel(L.vehicle, spec) : cls ? cls.short : "?";
     el.textContent = L.team
-      ? `W bitwie: ${L.map_display} · ${cls ? cls.short : "?"} · drużyna ${L.team}`
-      : `W bitwie: ${L.map_display} · ${cls ? cls.short : "?"} · wybierz swój spawn`;
+      ? `W bitwie: ${L.map_display} · ${who} · drużyna ${L.team}`
+      : `W bitwie: ${L.map_display} · ${who} · wybierz swój spawn`;
   } else if (L.status === "idle") {
     el.textContent = "W garażu – czekam na bitwę";
   } else if (L.status === "error") {
