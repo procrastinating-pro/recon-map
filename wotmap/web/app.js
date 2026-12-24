@@ -53,12 +53,12 @@ async function init() {
     for (const k of ["optSymbols", "optPhase", "optOwnPhase", "optLos", "optLivePos", "layers"]) localStorage.removeItem(k);
     localStorage.setItem("optsVersion", "2");
   }
-  for (const id of ["optSymbols", "optPhase", "optOwnPhase", "optLos"]) {
+  for (const id of ["optSymbols", "optPhase", "optOwnPhase", "optLos", "optTier"]) {
     const saved = localStorage.getItem(id);
     if (saved !== null) $(id).checked = saved === "1";
     $(id).addEventListener("change", () => {
       localStorage.setItem(id, $(id).checked ? "1" : "0");
-      if (id === "optLos") updateLos(); else draw();
+      if (id === "optLos") updateLos(); else if (id === "optTier") loadView(); else draw();
     });
   }
   $("optLivePos").checked = localStorage.getItem("optLivePos") !== "0";
@@ -137,7 +137,8 @@ async function loadView(quiet = false) {
   const phase = currentPhase();
   const veh = st.vehicle && st.specs[st.vehicle];
   const params = { name, cls: $("clsSel").value, team: $("teamSel").value, phase,
-                   tier: veh && veh.level ? veh.level : 0, veh: st.vehicle || "" };
+                   tier: veh && veh.level ? veh.level : 0, veh: st.vehicle || "",
+                   tw: $("optTier").checked ? 1 : 0 };
   // skład bitwy: balistyka prawdziwej wrogiej arty (albo informacja, że jej nie ma)
   const roster = liveRoster();
   if (roster && roster.team && st.live.map === name && String(roster.team) === $("teamSel").value) {
@@ -321,11 +322,20 @@ function renderLayerList() {
   const b = v ? v.battles : [0, 0];
   const low = v && v.layers.some((l) => st.enabled[l.id] && l.low);
   $("info").textContent = v
-    ? `Dane: ${b[0]} ${battlesWord(b[0])} ze spawnu 1, ${b[1]} ze spawnu 2. Faza: ${phaseLabel(currentPhase())}. ` +
+    ? `Dane: ${b[0]} ${battlesWord(b[0])} ze spawnu 1, ${b[1]} ze spawnu 2. ${tierText(v.tier_info)}` +
+      `Faza: ${phaseLabel(currentPhase())}. ` +
       `n = ile pojazdów danej klasy jest w danych` +
-      (low ? " (⚠ poniżej 10: mało wiarygodne, dodaj replaye: ./wot.sh import <folder>)" : "") +
+      (low ? " (⚠ poniżej 10, po zważeniu: mało wiarygodne, dodaj replaye: ./wot.sh import <folder>)" : "") +
       `. Wrogów widać w replayach tylko po wykryciu.`
     : "";
+}
+
+function tierText(t) {
+  if (!t) return "";
+  const lvl = TIERS[t.tier] || t.tier;
+  if (t.same === t.battles) return `Wszystkie z Twojego poziomu (${lvl}). `;
+  return t.same ? `Z Twojego poziomu (${lvl}): ${t.same}, pozostałe liczą się słabiej. `
+                : `Żadna nie jest z Twojego poziomu (${lvl}), traktuj orientacyjnie. `;
 }
 
 function phaseLabel(p) {

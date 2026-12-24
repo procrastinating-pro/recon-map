@@ -1,6 +1,6 @@
 """Budowanie heatmap z replayów.
 
-Dla każdej mapy trzymamy tablicę:
+Dla każdej mapy (na dysku: osobno dla każdej bitwy, patrz battles.py) liczymy tablicę:
   data[kind, team, class, phase, row, col]
   kind:  0 = obecność [s], 1 = stoi w miejscu [s], 2 = obecność ważona przeżyciem [s],
          3 = obrażenia zadane z tej komórki [HP], 4 = zniszczenia w tej komórce [szt.]
@@ -23,7 +23,7 @@ import math
 import os
 import time
 from bisect import bisect_left
-from collections import defaultdict
+from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -35,7 +35,12 @@ from .config import Config
 from .oscompat import lock, replace, unlock
 from .replay import Hit, Replay, ReplayError, read_battle, read_header
 
-FORMAT = 3          # zmiana układu danych = pełna przebudowa (wot.sh robi to sam)
+FORMAT = 4          # zmiana układu danych = pełna przebudowa (wot.sh robi to sam)
+# Tryby, z których budujemy heatmapy. Spotkaniowa, szturm i Natarcie używają tych samych
+# map z innymi bazami i spawnami, więc zepsułyby pozycje i czasy dotarcia.
+STANDARD_MODES = ("ctf", "ctf30x30")
+MODE_NAMES = {"domination": "bitwa spotkaniowa", "assault": "szturm", "assault2": "szturm (wariant 2)",
+              "epic": "linia frontu", "comp7": "Natarcie 7 na 7", "maps_training": "trening map"}
 PHASES = ("early", "mid", "late")
 KINDS = ("occ", "stat", "good", "dmg", "death")
 OCC, STAT, GOOD, DMG, DEATH = range(len(KINDS))
@@ -61,6 +66,11 @@ class MapGrid:
         self.arrive = np.zeros((2, len(CLASSES), ARRIVE_MAX // ARRIVE_BIN, grid, grid), np.uint32)
         self.arrive_n = np.zeros((2, len(CLASSES)), np.int32)
         self.hit_dist = np.zeros((2, len(CLASSES), DIST_BINS), np.int32)
+        # wypełnia BattleStore.total(), gdy bitwy mają różne wagi
+        self.raw_totals = None     # [kind, team, class, phase]: sumy bez wag
+        self.arrive_cells = None   # [team, class, row, col]: ile pojazdów dotarło, bez wag
+        self.counts_eff = None     # [team, class]: efektywna liczba pojazdów po zważeniu
+        self.tier_info: dict | None = None
 
     def cell(self, x: float, z: float) -> tuple[int, int] | None:
         min_x, min_z, max_x, max_z = self.bounds
@@ -70,26 +80,11 @@ class MapGrid:
             return row, col
         return None
 
-    def save(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        with tmp.open("wb") as f:  # zapis atomowy: serwer może właśnie czytać ten plik
-            np.savez_compressed(f, data=self.data, bounds=np.array(self.bounds), battles=self.battles,
-                                counts=self.counts, arrive=self.arrive, arrive_n=self.arrive_n,
-                                hit_dist=self.hit_dist, format=np.array(FORMAT))
-        replace(tmp, path)
-
     @classmethod
     def load(cls, name: str, path: Path) -> "MapGrid":
-        with np.load(path) as f:
-            g = cls(name, f["bounds"].tolist(), f["data"].shape[-1])
-            data = f["data"]
-            g.data[: data.shape[0]] = data  # starszy format: brakujące rodzaje zostają puste
-            g.battles = f["battles"]
-            for key in ("counts", "arrive", "arrive_n", "hit_dist"):
-                if key in f and f[key].shape == getattr(g, key).shape:
-                    setattr(g, key, f[key])
-        return g
+        """Suma wszystkich bitew z pliku, bez wag."""
+        from .battles import BattleStore
+        return BattleStore.load(name, path).total()
 
 
 def format_ok(cfg: Config) -> bool:
@@ -124,6 +119,31 @@ def build_lock(cfg: Config):
             yield
         finally:
             unlock(f)
+
+
+def other_mode(replay: Replay) -> str | None:
+    """Nazwa trybu, którego nie bierzemy do heatmap; None = tryb standardowy (albo nieznany)."""
+    mode = replay.header.get("gameplayID")
+    if not mode or mode in STANDARD_MODES:
+        return None
+    return MODE_NAMES.get(mode, str(mode))
+
+
+def battle_meta(path: Path, replay: Replay, specs: dict, cfg: Config) -> dict:
+    """Opis bitwy zapisywany obok jej danych (do ważenia i przyszłych filtrów)."""
+    tiers = [t for v in replay.vehicles.values()
+             if (t := (specs.get(v.get("vehicleType")) or {}).get("level"))]
+    won = None
+    try:
+        winner = replay.blocks[1][0]["common"]["winnerTeam"]   # 0 = remis
+        won = winner == replay.player_team
+    except (IndexError, KeyError, TypeError):
+        pass  # wyjście przed końcem bitwy: brak wyników
+    h = replay.header
+    return {"file": path.stem, "source": "import" if path.parent == cfg.import_dir else "own",
+            "mode": h.get("gameplayID"), "battle_type": h.get("battleType"),
+            "version": h.get("clientVersionFromExe"), "date": h.get("dateTime"), "won": won,
+            "tier_min": min(tiers, default=None), "tier_max": max(tiers, default=None)}
 
 
 def _phase(t: float, cfg: Config) -> int:
@@ -328,12 +348,16 @@ def build(replay_files: list[Path], cfg: Config, append: bool = False, log=print
 
 
 def _build(replay_files, cfg, append, log, source) -> dict:
+    from .battles import BattleStore
+
     classes = json.loads(cfg.classes_file.read_text(encoding="utf-8"))
+    specs = json.loads(cfg.specs_file.read_text(encoding="utf-8")) if cfg.specs_file.exists() else {}
     names = json.loads(cfg.names_file.read_text(encoding="utf-8")) if cfg.names_file.exists() else {}
     seen_file = cfg.data_dir / "vehicle_seen.json"
     # jak często dany pojazd trafia się w bitwach (do macierzy starć: typowi przeciwnicy)
     seen: dict[str, int] = json.loads(seen_file.read_text(encoding="utf-8")) if append and seen_file.exists() else {}
-    grids: dict[str, MapGrid] = {}
+    grids: dict[str, BattleStore] = {}
+    modes: Counter = Counter()
     used = skipped = no_pos = hits = 0
     maps_used: list[str] = []
     started = time.time()
@@ -346,6 +370,10 @@ def _build(replay_files, cfg, append, log, source) -> dict:
             log(f"  pomijam {path.name}: {res}")
             continue
         replay, tracks, battle_hits = res
+        mode = other_mode(replay)
+        if mode:
+            modes[mode] += 1
+            continue
         if not tracks:
             no_pos += 1
             continue
@@ -355,15 +383,17 @@ def _build(replay_files, cfg, append, log, source) -> dict:
             hm = cfg.heatmaps_dir / f"{name}.npz"
             meta = cfg.maps_dir / name / "meta.json"
             if append and hm.exists():
-                grids[name] = MapGrid.load(name, hm)
+                grids[name] = BattleStore.load(name, hm)
             else:
                 if meta.exists():
                     bounds = json.loads(meta.read_text(encoding="utf-8"))["bounds"]
                 else:
                     bounds = _fallback_bounds(tracks)
                     log(f"  UWAGA: brak meta dla {name}, granice zgadnięte: {bounds}")
-                grids[name] = MapGrid(name, bounds, cfg.grid)
-        st = add_replay(grids[name], replay, tracks, classes, cfg, battle_hits)
+                grids[name] = BattleStore(name, bounds, cfg.grid)
+        battle = grids[name].empty()
+        st = add_replay(battle, replay, tracks, classes, cfg, battle_hits)
+        grids[name].add(battle, battle_meta(path, replay, specs, cfg))
         for info in replay.vehicles.values():
             vt = info.get("vehicleType")
             if vt:
@@ -395,6 +425,8 @@ def _build(replay_files, cfg, append, log, source) -> dict:
 
     log(f"Użyte replaye: {used}, błędne: {skipped}, bez pozycji: {no_pos}, mapy: {len(grids)}, "
         f"trafienia z pozycją strzelca: {hits} ({time.time() - started:.1f} s)")
+    if modes:
+        log("Pominięte, bo to nie tryb standardowy: " + ", ".join(f"{m} ({n})" for m, n in modes.most_common()))
     if no_pos and not used:
         log("Żaden replay nie dał pozycji: format pakietów pewnie się zmienił.\n"
             "Uruchom `python -m wotmap inspect <replay>` i ustaw position_packet/position_offset w config.toml.")

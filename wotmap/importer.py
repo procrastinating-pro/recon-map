@@ -15,7 +15,7 @@ from collections import Counter
 from pathlib import Path
 
 from .config import Config
-from .heatmap import all_replays, build, format_ok
+from .heatmap import all_replays, build, format_ok, other_mode
 from .replay import Replay, ReplayError, iter_positions, read_header
 
 MIN_VEHICLES = 10        # mniejsze bitwy (trening, Onslaught 7v7) nie pasują do heatmap
@@ -30,6 +30,8 @@ def check_replay(path: Path, cfg: Config) -> tuple[Replay | None, str | None]:
         return None, str(exc)
     if not r.map_name:
         return None, "brak nazwy mapy"
+    if mode := other_mode(r):
+        return None, f"inny tryb bitwy ({mode})"
     if len(r.vehicles) < MIN_VEHICLES:
         return None, f"za mało pojazdów ({len(r.vehicles)})"
     known = total = 0

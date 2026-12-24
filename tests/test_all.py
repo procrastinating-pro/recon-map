@@ -798,3 +798,72 @@ def test_open_shared_allows_delete(tmp_path):
         assert f.read() == b"abc"
     with pytest.raises(FileNotFoundError):
         open_shared(path)
+
+
+def test_other_modes_skipped(tmp_path, cfg):
+    from wotmap.importer import check_replay
+    files = [write_replay(tmp_path / f"{m}.wotreplay", dict(HEADER, gameplayID=m), make_battle_packets())
+             for m in ("ctf", "domination", "assault")]
+    msgs = []
+    build(files, cfg, log=msgs.append)
+    assert MapGrid.load("m", cfg.heatmaps_dir / "19_monastery.npz").battles.sum() == 1
+    assert any("bitwa spotkaniowa (1)" in m and "szturm (1)" in m for m in msgs)
+    assert check_replay(files[2], cfg)[1] == "inny tryb bitwy (szturm)"
+
+
+def test_battle_store_weights(tmp_path, replay_file, cfg):
+    """Zapis per bitwa: suma bez wag jak dawniej, ważenie po poziomie zmienia tylko rozkład."""
+    from wotmap.battles import BattleStore
+    from wotmap.compose import arrival_seconds
+    r = read_header(replay_file)
+    direct = MapGrid("m", [-500, -500, 500, 500], 32)
+    s = BattleStore("m", direct.bounds, 32)
+    hits_file = write_replay(tmp_path / "h.wotreplay", HEADER, battle_with_hits())
+    for path, tier in ((replay_file, 8), (hits_file, 5)):
+        rep = read_header(path)
+        tracks, hits = collect(rep, cfg)
+        add_replay(direct, rep, tracks, CLASSES, cfg, hits)
+        one = s.empty()
+        add_replay(one, rep, tracks, CLASSES, cfg, hits)
+        s.add(one, {"tier_min": tier - 1, "tier_max": tier})
+    s.save(tmp_path / "m.npz")
+    s = BattleStore.load("m", tmp_path / "m.npz")
+    plain = s.total()
+    for k in ("data", "arrive", "battles", "counts", "arrive_n", "hit_dist"):
+        assert np.allclose(getattr(plain, k), getattr(direct, k), rtol=1e-5), k
+    assert np.array_equal(plain.arrive_cells, direct.arrive.sum(axis=2))
+    assert np.allclose(plain.raw_totals, direct.data.sum(axis=(-1, -2)), rtol=1e-4)
+
+    a, b = (s.empty() for _ in range(2))
+    for g, path in ((a, replay_file), (b, hits_file)):
+        rep = read_header(path)
+        tracks, hits = collect(rep, cfg)
+        add_replay(g, rep, tracks, CLASSES, cfg, hits)
+    t8 = s.for_tier(8)          # druga bitwa (IV–V) jest o 3 poziomy dalej: 10%
+    assert np.allclose(t8.data, a.data + 0.1 * b.data, rtol=1e-4, atol=1e-4)
+    assert t8.tier_info == {"tier": 8, "same": 1, "battles": 2}
+    assert np.array_equal(t8.counts, direct.counts) and (t8.counts_eff <= t8.counts + 1e-9).all()
+    # próg liczby pojazdów w komórce nie zależy od wag: dane nie znikają
+    assert np.array_equal(np.isnan(arrival_seconds(t8, 0, [MT])), np.isnan(arrival_seconds(plain, 0, [MT])))
+    far = s.for_tier(11)        # obie poza zakresem, ale bliższa waży więcej, a skala zostaje
+    assert far.data.max() > 0 and far.tier_info["same"] == 0
+    only = BattleStore("m", direct.bounds, 32)
+    only.add(a, {"tier_min": 1, "tier_max": 2})
+    assert np.allclose(only.for_tier(10).data, a.data)  # same dalekie bitwy = bez zmian
+
+
+def test_battle_meta_and_view(tmp_path, cfg):
+    from wotmap.battles import BattleStore
+    from wotmap.server import App
+    cfg.specs_file.write_text(json.dumps({"ussr:R04_T-34": {"level": 5}, "germany:G_Tiger": {"level": 7}}))
+    results = [[{"common": {"winnerTeam": 1}}, {}, {}], {}]
+    f = write_replay(tmp_path / "a.wotreplay", dict(HEADER, playerName="me", gameplayID="ctf"),
+                     make_battle_packets(), results[0])
+    build([f], cfg)
+    m = BattleStore.load("m", cfg.heatmaps_dir / "19_monastery.npz").meta[0]
+    assert (m["tier_min"], m["tier_max"], m["won"], m["source"], m["mode"]) == (5, 7, True, "own", "ctf")
+    app = App(cfg)
+    assert app.map_view("19_monastery", MT, 1, "all", 6)["tier_info"]["same"] == 1
+    assert app.map_view("19_monastery", MT, 1, "all", 9)["tier_info"]["same"] == 0
+    assert app.map_view("19_monastery", MT, 1, "all", 9, tier_weight=False)["tier_info"] is None
+    json.dumps(app.map_view("19_monastery", MT, 1, "all", 9))

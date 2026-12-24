@@ -43,7 +43,7 @@ Files extracted from the game (`data/`) belong to Wargaming and must not enter t
 Two inputs feed `data/`, and the server reads from there:
 
 1. **Game files → `extract`** (`gamefiles.py`, using `packed_xml.py` for BigWorld binary XML): `vehicle_{classes,ids,specs}.json` and `maps/<map>/{meta.json,minimap.png,terrain.npz}`. Heights and building tops are stored as int16 decimetres.
-2. **Replays → `build`** (`replay.py` parses, `heatmap.py` aggregates): `heatmaps/<map>.npz`, one `MapGrid` per map. The axes of its arrays are documented in the `heatmap.py` module docstring. Files are read in parallel once there are 12 or more.
+2. **Replays → `build`** (`replay.py` parses, `heatmap.py` aggregates): `heatmaps/<map>.npz`, one `BattleStore` (`battles.py`) per map. It keeps each battle's sparse contribution plus metadata (tiers, result, version, source), and `total(weights)` sums them into a `MapGrid` on request. A new filter should be a new weight function, not a format change. Array axes are documented in the `heatmap.py` module docstring. Only standard-mode battles are used (`heatmap.other_mode`). Files are read in parallel once there are 12 or more.
 
 For a request, `App.map_view` in `server.py` combines `compose.compose` (class-dependent layers defined in `layer_specs`) with `compose.tactical` (symbols, phase lines, start plan), which uses `terrain.py` for line of sight, artillery trajectories and hull-down spots. `/api/los` and `/api/reach` run terrain analysis from an arbitrary point.
 
@@ -51,7 +51,7 @@ The server runs two daemon threads:
 - `LiveWatcher` (`live.py`) polls `game.log` and `replays/temp.wotreplay` every second. During a battle the temp file is a raw packet stream with no JSON header or encryption, so `LiveTail` reads it incrementally. Team comes from the spawn position compared with the bases in `meta.json`.
 - `AutoUpdater` (`autoupdate.py`) is woken at battle end, archives the new replay and appends it to the heatmaps.
 
-**Reload signalling:** every build writes `data/.last_build`. `AutoUpdater` watches it, clears the `grid`/`map_view` caches and bumps `data_version`, and the page then reloads its view. This is how a terminal `import` reaches a running server without a restart. `extract` likewise writes `data/.extract_version` last, which makes the server reload classes, ids, specs and terrain.
+**Reload signalling:** every build writes `data/.last_build`. `AutoUpdater` watches it, clears the `store`/`grid`/`map_view` caches and bumps `data_version`, and the page then reloads its view. This is how a terminal `import` reaches a running server without a restart. `extract` likewise writes `data/.extract_version` last, which makes the server reload classes, ids, specs and terrain.
 
 **Frontend** (`wotmap/web/`): plain scripts sharing globals, loaded in the order `tactical.js`, `matrix.js`, `app.js`. `app.js` holds the `st` state, API calls and drawing. The server only serves top-level asset names matching `[a-z]+\.(js|css)`.
 
@@ -59,6 +59,7 @@ The server runs two daemon threads:
 
 - **Bump versions when stored data changes**: `heatmap.FORMAT` for the heatmap layout (triggers a full rebuild), `gamefiles.EXTRACT_VERSION` for extracted data (triggers a new extract). `wot.sh` checks both.
 - The order of `classes.CLASSES` is the index into heatmap arrays; changing it requires a rebuild. The frontend and parts of `server.py` hardcode SPG as `4`.
+- In a weighted `MapGrid`, `data` and `arrive` are scaled, while `counts`, `arrive_n` and `battles` stay true counts. Use `arrive_cells`, `raw_totals` and `counts_eff` for thresholds and displayed totals.
 - `build(append=True)` does not deduplicate. Uniqueness comes from naming replay copies `<md5[:16]>.wotreplay`, implemented separately in `wot.sh`, `autoupdate.py` and `importer.py`; keep them consistent.
 - `data/.build.lock` (flock, inside `build`) serializes builds across processes, and heatmap files are replaced atomically because the server may be reading them.
 - Teams are 1/2 in replays, the API and `meta.json`, but 0/1 as array indices. Row 0 is north. Coordinates are `(x, z)` in metres, with `y` as height.

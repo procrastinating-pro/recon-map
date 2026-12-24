@@ -29,6 +29,15 @@ pojawia się ⚠: warstwa jest orientacyjna. Więcej danych da import replayów 
 Każdą warstwę da się filtrować po spawnie i fazie bitwy (0–2 min, 2–6 min, 6+ min, auto wg zegara).
 Kliknięcie na mapie rysuje okręgi zasięgu działa i widzenia. Kratka A–K / 1–0 jest jak w grze.
 
+### Które bitwy się liczą
+
+- **Tylko tryb standardowy.** Bitwy spotkaniowe, szturm, Natarcie (7 na 7) i linia frontu używają
+  innych baz i spawnów, więc są pomijane; `build` i `import` mówią, ile ich było.
+- **Ważenie po poziomie** (przełącznik w panelu, domyślnie włączone). Bitwa, w której mógł zagrać czołg
+  Twojego poziomu, liczy się w pełni, o poziom dalej w połowie, o dwa w ćwierci, dalej w 10%.
+  Liczą się proporcje, więc mapa nie znika, gdy są same bitwy z innych poziomów. Panel pokazuje,
+  ile bitew jest z Twojego poziomu. **n** to nadal prawdziwa liczba pojazdów, a ⚠ uwzględnia wagi.
+
 ## Znakowanie taktyczne
 
 Domyślny styl zamiast plam: **obszary z kreskowaniem i konturami** (cienki kontur = 30%
@@ -209,7 +218,7 @@ Pobierz replaye ręcznie (np. paczki z wotreplays) i dodaj je:
 ```
 
 Każdy plik jest sprawdzany. Odrzucane są pliki uszkodzone, replaye z innym formatem pakietów
-(inna wersja gry) i małe bitwy (poniżej 10 pojazdów). Kopie lądują w `data/replays_import/`
+(inna wersja gry), inne tryby niż standardowy i małe bitwy (poniżej 10 pojazdów). Kopie lądują w `data/replays_import/`
 pod nazwą z sumy kontrolnej, więc ten sam replay nigdy nie liczy się dwa razy, także gdy jest
 już w archiwum Twoich bitew. Nowe bitwy są od razu dokładane do heatmap, a działający serwer
 sam to zauważa i odświeża stronę. Restart nie jest potrzebny.
@@ -318,7 +327,6 @@ częstego typu pakietu i ustaw `position_packet` / `position_offset` w `config.t
   albo TD daleko w krzakach nie mają pozycji, więc ich strzały nie trafiają do warstwy.
 - Zasięgi dotyczą konfiguracji top i pocisku podstawowego. Różnice wysokości terenu nie są
   uwzględniane: z góry arta strzela dalej, pod górę bliżej.
-- Import nie rozróżnia trybów bitwy: szturm i bitwa spotkaniowa mieszają się ze standardem.
 - Skład bitwy i pozycja na żywo wymagają włączonego nagrywania replayów (jak drużyna ze spawnu).
 
 ## Licencja
@@ -332,6 +340,7 @@ wotmap/replay.py      parser .wotreplay (nagłówek JSON + Blowfish/zlib + pakie
 wotmap/packed_xml.py  dekoder binarnego XML BigWorld
 wotmap/gamefiles.py   extract z res/packages/*.pkg
 wotmap/heatmap.py     agregacja: [rodzaj, drużyna, klasa, faza, wiersz, kolumna]
+wotmap/battles.py     zapis osobno dla każdej bitwy, sumowanie z wagami (poziom)
 wotmap/compose.py     warstwy zależne od klasy gracza
 wotmap/live.py        wykrywanie bitwy z game.log i temp.wotreplay
 wotmap/autoupdate.py  dokładanie bitw po powrocie do garażu, przeładowanie po imporcie

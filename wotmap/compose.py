@@ -67,6 +67,19 @@ def _sum(grid: MapGrid, kind: int, team: int, weights: dict, phases: list[int]) 
     return acc
 
 
+def _raw_total(grid: MapGrid, kind: int, team: int, weights: dict, phases: list[int]) -> float:
+    """Suma na całej mapie bez wag bitew (do podpowiedzi w panelu)."""
+    if grid.raw_totals is None:
+        return float(_sum(grid, kind, team, weights, phases).sum())
+    return float(sum(w * grid.raw_totals[kind, team, cls][phases].sum() for cls, w in weights.items()))
+
+
+def _low(grid: MapGrid, team: int, classes) -> bool:
+    """Mało danych: po zważeniu próba odpowiada mniej niż LOW_N pojazdom."""
+    counts = grid.counts if grid.counts_eff is None else grid.counts_eff
+    return bool(round(float(sum(counts[team, c] for c in classes)), 6) < LOW_N)
+
+
 def compose(grid: MapGrid, me: int, team: int, phase: str, damage_share: float = 0.5) -> dict:
     """team: 1 lub 2 (Twój spawn). phase: early/mid/late/all."""
     own, enemy = team - 1, 2 - team
@@ -94,13 +107,13 @@ def compose(grid: MapGrid, me: int, team: int, phase: str, damage_share: float =
             "default": spec.get("default", True),
             "style": spec.get("style", "heat"),
             "unit": "count" if spec["kind"] == DEATH else "seconds",
-            "total": round(total),
-            "damage": round(damage),
+            "total": round(_raw_total(grid, spec["kind"], t, spec["weights"], phases)),
+            "damage": round(_raw_total(grid, DMG, t, spec["weights"], phases)) if damage else 0,
             "n": n,
-            "low": n < LOW_N,
+            "low": _low(grid, t, spec["weights"]),
             "grid": np.round(norm, 3).tolist(),
         })
-    return {"battles": grid.battles.tolist(), "layers": layers}
+    return {"battles": grid.battles.tolist(), "layers": layers, "tier_info": grid.tier_info}
 
 
 # ---------- warstwa taktyczna: czasy dotarcia, znaki, teren ----------
@@ -116,10 +129,11 @@ def arrival_seconds(grid: MapGrid, team: int, classes: list[int]) -> np.ndarray:
 
     counts = grid.arrive[team, classes].sum(axis=0).astype(np.float64)  # (bins, n, n)
     total = counts.sum(axis=0)
+    seen = total if grid.arrive_cells is None else grid.arrive_cells[team, classes].sum(axis=0)
     cum = np.cumsum(counts, axis=0)
-    first_bin = np.argmax(cum >= ARRIVE_Q * np.maximum(total, 1), axis=0)
+    first_bin = np.argmax(cum >= ARRIVE_Q * total * (1 - 1e-9), axis=0)
     out = (first_bin + 0.5) * ARRIVE_BIN
-    out[total < ARRIVE_MIN_N] = np.nan
+    out[seen < ARRIVE_MIN_N] = np.nan
     return out
 
 
@@ -264,7 +278,7 @@ def tactical(grid: MapGrid, me: int, team: int, phase: str, terrain=None,
         cover = np.where(own_presence > 0.04, cover, 0) * (cover >= 0.5)
         layers.append({"id": "cover", "label": "Osłona terenu przed wrogą artą", "color": "#30d158",
                        "style": "hatch", "default": bool(me != SPG), "unit": "seconds", "total": int(cover.sum() > 0),
-                       "damage": 0, "n": int(grid.counts[enemy, SPG]), "low": bool(grid.counts[enemy, SPG] < LOW_N),
+                       "damage": 0, "n": int(grid.counts[enemy, SPG]), "low": _low(grid, enemy, [SPG]),
                        "grid": np.round(cover, 2).tolist()})
 
     # hull-down: tylko tam, gdzie Twoja drużyna faktycznie jeździ

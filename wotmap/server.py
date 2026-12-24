@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .classes import CLASSES, LABELS, SHORT
+from .battles import BattleStore
 from .compose import compose, tactical
 from .terrain import Terrain, arty_reach, viewshed
 from .config import Config
@@ -59,6 +60,7 @@ class App:
         """Po auto-update: nowe nazwy map i świeże heatmapy bez restartu serwera."""
         if self.cfg.names_file.exists():
             self.names.update(json.loads(self.cfg.names_file.read_text(encoding="utf-8")))
+        App.store.cache_clear()
         App.grid.cache_clear()
         App.map_view.cache_clear()
 
@@ -87,9 +89,15 @@ class App:
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
     @lru_cache(maxsize=16)
-    def grid(self, name: str) -> MapGrid | None:
+    def store(self, name: str) -> BattleStore | None:
         path = self.cfg.heatmaps_dir / f"{name}.npz"
-        return MapGrid.load(name, path) if path.exists() else None
+        return BattleStore.load(name, path) if path.exists() else None
+
+    @lru_cache(maxsize=16)
+    def grid(self, name: str, tier: int = 0) -> MapGrid | None:
+        """Heatmapa mapy; `tier` = waga bitew według poziomu Twojego czołgu (0 = wszystkie równo)."""
+        store = self.store(name)
+        return store.for_tier(tier) if store else None
 
     @lru_cache(maxsize=16)
     def terrain(self, name: str) -> Terrain | None:
@@ -141,10 +149,10 @@ class App:
 
     @lru_cache(maxsize=48)
     def map_view(self, name: str, me: int, team: int, phase: str, tier: int = 0,
-                 vehicle: str = "", enemy_spg: str | None = None) -> dict:
+                 vehicle: str = "", enemy_spg: str | None = None, tier_weight: bool = True) -> dict:
         """`enemy_spg`: None = skład nieznany, "" = w bitwie nie ma wrogiej arty, inaczej tagi po przecinku."""
         meta = self.meta(name)
-        grid = self.grid(name)
+        grid = self.grid(name, tier if tier_weight else 0)
         view = {
             "name": name,
             "display": self.names.get(name, name),
@@ -265,7 +273,8 @@ def make_handler(app: App):
                 if espg is not None:
                     tags = sorted({t for t in espg.split(",") if tag_ok.match(t)})
                     espg = ",".join(tags[:15])
-                return self._json(app.map_view(name, me, team, phase, max(0, min(11, tier)), vehicle, espg))
+                return self._json(app.map_view(name, me, team, phase, max(0, min(11, tier)), vehicle, espg,
+                                               q.get("tw") != "0"))
             m = re.match(r"^/minimap/([A-Za-z0-9_\-]+)\.png$", p)
             if m:
                 return self._file(app.cfg.maps_dir / m.group(1) / "minimap.png")
