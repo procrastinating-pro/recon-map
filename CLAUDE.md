@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-World of Tanks position heatmaps per vehicle class, built from replays and shown in a browser next to the game, with live battle detection. Python ≥3.11 backend (stdlib HTTP server, numpy), vanilla JS frontend with no build step. `README.md` (Polish) documents every feature and its known limitations.
+World of Tanks position heatmaps per vehicle class, built from replays and shown in a browser next to the game, with live battle detection. Python ≥3.11 backend (stdlib HTTP server, numpy), vanilla JS frontend with no build step. `README.md` (Polish) documents every feature and its known limitations. The Python package is `wotmap`; the released product is called `recon-map`.
 
 Code comments, docstrings, CLI/log output, UI text, README and commit messages are in Polish; keep it that way.
 
@@ -11,16 +11,17 @@ Code comments, docstrings, CLI/log output, UI text, README and commit messages a
 ```bash
 python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e '.[dev]'
 
-.venv/bin/python -m pytest -q                                   # all tests (<1 s, no game needed)
+.venv/bin/python -m pytest -q                                   # all tests (~1 s, no game needed)
 .venv/bin/python -m pytest -q tests/test_all.py::test_header    # single test
 
 .venv/bin/python -m wotmap serve                    # server in foreground, http://127.0.0.1:8765
 .venv/bin/python -m wotmap inspect X.wotreplay      # packet types and position count in a replay
 .venv/bin/python -m wotmap {locate,extract,build,import}
-./wot.sh [start|stop|restart|status|logs|update [--force]]      # end-user launcher: refreshes data, runs server in background
+./wot.sh [start|stop|restart|status|logs|update [--force]|import <paths>]  # end-user launcher: refreshes data, runs server in background
+./wot.sh autostart [on|off|status]                  # systemd user service that follows the game process (Linux only)
 ```
 
-No linter is configured. GitHub Actions runs the tests on every push to `main` and on pull requests (`.github/workflows/tests.yml`). `./wot.sh update` also runs `git pull` when there are no local changes to tracked files.
+No linter is configured. GitHub Actions runs the tests on Ubuntu and Windows with Python 3.11–3.13, on every push to `main` and on pull requests (`.github/workflows/tests.yml`). `./wot.sh update` also runs `git pull` when there are no local changes to tracked files.
 
 `scripts/make_demo.py` generates a random demo map in `data-demo/` (separate from the real `data/`), for viewing the UI without the game. Serve it with `.venv/bin/python -m wotmap --config data-demo/config.toml serve` (port 8766).
 
@@ -30,6 +31,7 @@ No linter is configured. GitHub Actions runs the tests on every push to `main` a
 - Installed copies run `wotmap start` (`launcher.py`), the cross-platform counterpart of `wot.sh start`; keep the refresh logic of the two in step.
 - `config.BASE_DIR` is the checkout when `pyproject.toml` sits next to the package, otherwise a per-user directory. Never write next to the code.
 - The code must run on Windows: pass `encoding="utf-8"` for text files, use `oscompat` for locking and replacing files, and open game files with `oscompat.open_shared` so the game can still delete `temp.wotreplay`.
+- Both build scripts copy only `wotmap/*.py` and `wotmap/web/`. A new subpackage or data file elsewhere has to be added to both.
 - Dependencies are listed in three places: `pyproject.toml`, `packaging/requirements-windows.txt` and `Depends` in `build_deb.sh`.
 
 ## Hard constraint: game rules
@@ -45,7 +47,7 @@ Two inputs feed `data/`, and the server reads from there:
 1. **Game files → `extract`** (`gamefiles.py`, using `packed_xml.py` for BigWorld binary XML): `vehicle_{classes,ids,specs}.json` and `maps/<map>/{meta.json,minimap.png,terrain.npz}`. Heights and building tops are stored as int16 decimetres.
 2. **Replays → `build`** (`replay.py` parses, `heatmap.py` aggregates): `heatmaps/<map>.npz`, one `BattleStore` (`battles.py`) per map. It keeps each battle's sparse contribution plus metadata (tiers, result, version, source), and `total(weights)` sums them into a `MapGrid` on request. A new filter should be a new weight function, not a format change. Array axes are documented in the `heatmap.py` module docstring. Only standard-mode battles are used (`heatmap.other_mode`). Files are read in parallel once there are 12 or more.
 
-For a request, `App.map_view` in `server.py` combines `compose.compose` (class-dependent layers defined in `layer_specs`) with `compose.tactical` (symbols, phase lines, start plan), which uses `terrain.py` for line of sight, artillery trajectories and hull-down spots. `/api/los` and `/api/reach` run terrain analysis from an arbitrary point.
+For a request, `App.map_view` in `server.py` combines `compose.compose` (class-dependent layers defined in `layer_specs`) with `compose.tactical` (symbols, phase lines, start plan), which uses `terrain.py` for line of sight, artillery trajectories and hull-down spots. `/api/los` and `/api/reach` run terrain analysis from an arbitrary point. `map_view` is an `lru_cache` keyed by its arguments, so anything a view depends on must be an argument (a new query parameter goes through `do_GET` → `map_view` → `grid`) or must clear the cache when it changes.
 
 The server runs two daemon threads:
 - `LiveWatcher` (`live.py`) polls `game.log` and `replays/temp.wotreplay` every second. During a battle the temp file is a raw packet stream with no JSON header or encryption, so `LiveTail` reads it incrementally. Team comes from the spawn position compared with the bases in `meta.json`.
@@ -58,6 +60,7 @@ The server runs two daemon threads:
 ## Invariants
 
 - **Bump versions when stored data changes**: `heatmap.FORMAT` for the heatmap layout (triggers a full rebuild), `gamefiles.EXTRACT_VERSION` for extracted data (triggers a new extract). `wot.sh` checks both.
+- `grid`, `phase_*`, `stationary_*` and `dead_weight` from `config.toml` are baked into the heatmaps at build time, and changing them does not trigger a rebuild; run `wotmap build`. `damage_share` is applied per request, but the server reads the config only at startup.
 - The order of `classes.CLASSES` is the index into heatmap arrays; changing it requires a rebuild. The frontend and parts of `server.py` hardcode SPG as `4`.
 - In a weighted `MapGrid`, `data` and `arrive` are scaled, while `counts`, `arrive_n` and `battles` stay true counts. Use `arrive_cells`, `raw_totals` and `counts_eff` for thresholds and displayed totals.
 - `build(append=True)` does not deduplicate. Uniqueness comes from naming replay copies `<md5[:16]>.wotreplay`, implemented separately in `wot.sh`, `autoupdate.py` and `importer.py`; keep them consistent.

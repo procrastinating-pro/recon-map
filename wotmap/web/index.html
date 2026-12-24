@@ -7,10 +7,25 @@
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+<header class="topbar">
+  <h1>Mapa taktyczna</h1>
+  <div id="live" class="live off" role="status">Wykrywanie bitwy: …</div>
+  <dl class="hud">
+    <div><dt>Mapa</dt><dd id="hudMap">—</dd></div>
+    <div><dt>Spawn</dt><dd id="hudTeam">—</dd></div>
+    <div><dt>Faza</dt><dd id="hudPhase">—</dd></div>
+    <div><dt>Bitwy w danych</dt><dd id="hudBattles">—</dd></div>
+    <div title="Czas od końca odliczania, w przybliżeniu"><dt>Czas bitwy</dt><dd id="hudClock" class="clock">--:--</dd></div>
+  </dl>
+</header>
 <main>
   <section class="board">
-    <canvas id="map" width="900" height="900" aria-label="Minimapa z heatmapami"></canvas>
-    <div id="hover" class="hover"></div>
+    <div class="frame">
+      <canvas id="map" width="900" height="900" aria-label="Minimapa z heatmapami"></canvas>
+      <div id="crossX" class="cross x"></div>
+      <div id="crossY" class="cross y"></div>
+      <div id="hover" class="hover"></div>
+    </div>
 
     <section id="matrix" class="matrix" hidden>
       <header class="mhead">
@@ -37,11 +52,7 @@
   </section>
 
   <aside>
-    <header>
-      <h1>Mapa taktyczna</h1>
-      <div id="live" class="live off">Wykrywanie bitwy: …</div>
-      <div id="updated" class="updated" hidden></div>
-    </header>
+    <div id="updated" class="updated" role="status" hidden></div>
 
     <label class="row"><input type="checkbox" id="follow" checked> Podążaj za bitwą (auto)</label>
     <label class="row" title="Czyta z nagrania trwającej bitwy wyłącznie pozycję Twojego pojazdu (nikogo innego).">
@@ -93,7 +104,8 @@
     </fieldset>
 
     <fieldset>
-      <legend>Okręgi zasięgu (automatycznie; kliknięcie = inny punkt)</legend>
+      <legend>Okręgi zasięgu</legend>
+      <div class="info">Liczone automatycznie. Kliknij mapę, żeby wybrać inny punkt.</div>
       <div class="grid2">
         <label>Działo [m] <input type="number" id="range" value="0" min="0" max="2000" step="10"></label>
         <label>Widzenie [m] <input type="number" id="view" value="445" min="0" max="600" step="5"></label>

@@ -100,13 +100,16 @@ async function init() {
   $("follow").addEventListener("change", () => { st.lastLiveKey = null; pollLive(); });
   canvas.addEventListener("click", onClick);
   canvas.addEventListener("mousemove", onHover);
-  canvas.addEventListener("mouseleave", () => ($("hover").style.display = "none"));
+  canvas.addEventListener("mouseleave", () => {
+    for (const id of ["hover", "crossX", "crossY"]) $(id).style.display = "none";
+  });
 
   const saved = localStorage.getItem("vehicle");
   if (saved && st.specs[saved]) selectVehicle(saved, false);
   await loadView();
   pollLive();
   setInterval(pollLive, 2000);
+  setInterval(renderHud, 1000);
   setInterval(() => { if ($("phaseSel").value === "auto") loadView(true); }, 15000);
 }
 
@@ -130,10 +133,24 @@ function currentPhase() {
   return t < early ? "early" : t < mid ? "mid" : "late";
 }
 
+// Górny pasek: co jest na mapie i czas trwającej bitwy (przybliżony, jak automatyczna faza).
+function renderHud() {
+  const v = st.view, L = st.live;
+  $("hudMap").textContent = v ? v.display : "—";
+  $("hudTeam").textContent = v ? $("teamSel").value : "—";
+  $("hudPhase").textContent = v ? phaseLabel(currentPhase()) : "—";
+  $("hudBattles").textContent = v ? v.battles[0] + v.battles[1] : "—";
+  const clock = $("hudClock"), on = L.status === "battle" && L.started;
+  clock.classList.toggle("on", !!on);
+  if (!on) { clock.textContent = "--:--"; return; }
+  const t = Math.round(Date.now() / 1000 - L.started - COUNTDOWN_S), a = Math.abs(t);
+  clock.textContent = `${t < 0 ? "−" : ""}${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")}`;
+}
+
 let loadSeq = 0;
 async function loadView(quiet = false) {
   const name = $("mapSel").value;
-  if (!name) { st.view = null; draw(); return; }
+  if (!name) { st.view = null; renderHud(); draw(); return; }
   const phase = currentPhase();
   const veh = st.vehicle && st.specs[st.vehicle];
   const params = { name, cls: $("clsSel").value, team: $("teamSel").value, phase,
@@ -162,6 +179,7 @@ async function loadView(quiet = false) {
     }
   }
   st.view = view;
+  renderHud();
   renderLayerList();
   renderMatrix();
   renderPlan();
@@ -191,6 +209,7 @@ async function pollLive() {
     el.textContent = "Wykrywanie bitwy wyłączone (ustaw game_dir)";
   }
 
+  renderHud();
   renderRoster();
   const rosterKey = L.roster ? `${L.roster.team}|${L.roster.enemies.length}` : "";
   if (rosterKey !== st.rosterKey) { st.rosterKey = rosterKey; renderMatrix(); loadView(true); }
@@ -467,21 +486,34 @@ function reachCircle() {
 function drawGrid() {
   const S = canvas.width, step = S / 10;
   ctx.save();
-  ctx.strokeStyle = "rgba(255,255,255,.18)";
+  ctx.strokeStyle = "rgba(214,224,200,.16)";
   ctx.lineWidth = 1;
   for (let i = 1; i < 10; i++) {
     ctx.beginPath(); ctx.moveTo(i * step, 0); ctx.lineTo(i * step, S); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, i * step); ctx.lineTo(S, i * step); ctx.stroke();
   }
-  ctx.fillStyle = "rgba(255,255,255,.55)";
-  ctx.font = "12px system-ui";
+  // krzyżyki na przecięciach i podziałka na brzegach, jak na mapie sztabowej
+  ctx.strokeStyle = "rgba(226,234,214,.55)";
+  ctx.beginPath();
+  for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
+    const x = i * step, y = j * step;
+    ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4);
+  }
+  for (let i = 1; i < 50; i++) {
+    const p = (i * step) / 5, len = i % 5 ? 4 : 9;
+    ctx.moveTo(p, 0); ctx.lineTo(p, len); ctx.moveTo(p, S); ctx.lineTo(p, S - len);
+    ctx.moveTo(0, p); ctx.lineTo(len, p); ctx.moveTo(S, p); ctx.lineTo(S - len, p);
+  }
+  ctx.stroke();
+  ctx.restore();
   for (let i = 0; i < 10; i++) {
-    ctx.fillText(ROWS[i], 4, i * step + 14);
-    ctx.fillText(COLS[i], i * step + step - 12, S - 5);
+    haloText(ROWS[i], 16, (i + 0.5) * step, "#d6dfc8", 13);
+    haloText(COLS[i], (i + 0.5) * step, S - 16, "#d6dfc8", 13);
   }
   ctx.restore();
 }
 
+  ctx.save();
 function drawPoints() {
   const v = st.view, own = $("teamSel").value, S = canvas.width;
   const color = (team) => (team === own ? FRIEND : HOSTILE);
@@ -667,6 +699,13 @@ function onHover(e) {
 }
 
 // ---------- plan na start i skład bitwy ----------
+  // przy prawym i dolnym brzegu podpowiedź przechodzi na drugą stronę kursora
+  const cx = e.clientX - br.left, cy = e.clientY - br.top;
+  if (cx + 14 + hover.offsetWidth > br.width) hover.style.left = `${Math.max(0, cx - 14 - hover.offsetWidth)}px`;
+  if (cy + 14 + hover.offsetHeight > br.height) hover.style.top = `${cy - 14 - hover.offsetHeight}px`;
+  $("crossX").style.left = `${(cx / br.width) * 100}%`;
+  $("crossY").style.top = `${(cy / br.height) * 100}%`;
+  $("crossX").style.display = $("crossY").style.display = "block";
 function fmtS(t) {
   return t === null || t === undefined ? "?" : `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, "0")}`;
 }
