@@ -176,7 +176,7 @@ const CLS_SHORT = ["LT", "MT", "HT", "TD", "SPG"];
 function drawSymbol(sym, toPx) {
   const [px, py] = toPx(sym.xy[0], sym.xy[1]);
   const friend = sym.side === "friend";
-  const color = friend ? FRIEND : HOSTILE;
+  const color = sym.color || (friend ? FRIEND : HOSTILE);
   const k = 0.85 + 0.35 * Math.min(1, sym.v || 0);
   ctx.save();
   ctx.translate(px, py);

@@ -28,6 +28,8 @@ const st = {
   los: null,         // pole widzenia / zasięg arty z punktu analizy
   origin: null,      // punkt analizy: kliknięty, Twoja pozycja, spawn albo najlepsza pozycja (auto)
   originKey: null,
+  command: null,     // widok dowódcy: miejsca dla sojuszników (tylko arta)
+  commandPick: null, // etykieta miejsca wyróżnionego kliknięciem w panelu
   mxDistUser: false, // dystans w macierzy ustawiony ręcznie
 };
 
@@ -53,12 +55,13 @@ async function init() {
     for (const k of ["optSymbols", "optPhase", "optOwnPhase", "optLos", "optLivePos", "layers"]) localStorage.removeItem(k);
     localStorage.setItem("optsVersion", "2");
   }
-  for (const id of ["optSymbols", "optPhase", "optOwnPhase", "optLos", "optTier"]) {
+  for (const id of ["optSymbols", "optPhase", "optOwnPhase", "optLos", "optTier", "optCommand"]) {
     const saved = localStorage.getItem(id);
     if (saved !== null) $(id).checked = saved === "1";
     $(id).addEventListener("change", () => {
       localStorage.setItem(id, $(id).checked ? "1" : "0");
-      if (id === "optLos") updateLos(); else if (id === "optTier") loadView(); else draw();
+      if (id === "optLos") updateLos(); else if (id === "optTier") loadView();
+      else if (id === "optCommand") updateCommand(); else draw();
     });
   }
   $("optLivePos").checked = localStorage.getItem("optLivePos") !== "0";
@@ -179,6 +182,7 @@ async function loadView(quiet = false) {
     }
   }
   st.view = view;
+  st.command = null;
   renderHud();
   renderLayerList();
   renderMatrix();
@@ -213,7 +217,7 @@ async function pollLive() {
   renderHud();
   renderRoster();
   const rosterKey = L.roster ? `${L.roster.team}|${L.roster.enemies.length}` : "";
-  if (rosterKey !== st.rosterKey) { st.rosterKey = rosterKey; renderMatrix(); loadView(true); }
+  if (rosterKey !== st.rosterKey) { st.rosterKey = rosterKey; renderMatrix(); loadView(true); updateCommand(); }
   refreshOrigin();
   if (L.status !== "battle" || !$("follow").checked) return;
   if (L.vehicle && L.vehicle !== st.vehicle && st.specs[L.vehicle]) { selectVehicle(L.vehicle, false); loadView(true); }
@@ -460,6 +464,7 @@ function draw() {
     if ($("optPhase").checked) drawPhaseLines(arr.enemy, HOSTILE, "LF");
     for (const l of v.layers) if (l.style === "marks" && st.enabled[l.id] && l.total) drawMarks(l);
     if ($("optSymbols").checked && tac.symbols) drawSymbols(tac.symbols, toPx);
+    drawCommand();
     drawPoints();
     drawMarker();
   }
@@ -630,6 +635,7 @@ function refreshOrigin(force = false) {
   st.origin = o;
   $("origin").textContent = o ? `Liczone z: ${o.label}${o.kind === "click" ? " (Wyczyść = automatycznie)" : ""}` : "";
   updateLos();
+  updateCommand();
 }
 
 // Arta z wybranym pojazdem: zamiast pola widzenia liczymy, dokąd pocisk doleci torem lotu.

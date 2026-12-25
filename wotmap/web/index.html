@@ -59,6 +59,7 @@
       <input type="checkbox" id="optLivePos" checked> Moja pozycja na żywo (tylko mój czołg)</label>
 
     <section id="plan" class="plan" hidden></section>
+    <section id="command" class="plan" hidden></section>
     <section id="roster" class="roster" hidden></section>
 
     <label>Mapa <select id="mapSel"></select></label>
@@ -94,6 +95,9 @@
       <div class="sep"></div>
       <label class="layer"><input type="checkbox" id="optSymbols" checked>
         <span class="sw sym">◇</span>Znaki: wróg ◇ / Twoje pozycje ▭ / HD</label>
+      <label class="layer" title="Tylko dla arty: gdzie warto widzieć sojuszników danego typu. Miejsca pochodzą z zakończonych bitew i terenu, nie z pozycji sojuszników w trwającej bitwie.">
+        <input type="checkbox" id="optCommand" checked>
+        <span class="sw cmd">▭</span>Widok dowódcy (arta): miejsca dla sojuszników D1, D2…</label>
       <label class="layer"><input type="checkbox" id="optPhase" checked>
         <span class="sw dash"></span>Linie fazowe: kiedy wróg najwcześniej dociera</label>
       <label class="layer"><input type="checkbox" id="optOwnPhase" checked>
@@ -127,6 +131,7 @@
 </main>
 <script src="/tactical.js"></script>
 <script src="/matrix.js"></script>
+<script src="/command.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

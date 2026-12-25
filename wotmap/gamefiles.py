@@ -20,7 +20,7 @@ from . import packed_xml
 from .classes import class_from_tags
 
 # Zmiana tego, co wyciągamy z gry = ponowny extract (wot.sh porównuje z data/.extract_version).
-EXTRACT_VERSION = 3
+EXTRACT_VERSION = 4
 
 # Kolejność nacji w kliencie (nations.py); indeks wchodzi do compactDescr.
 NATIONS = ("ussr", "germany", "usa", "china", "france", "uk", "japan", "czech", "sweden", "poland", "italy")
@@ -294,6 +294,19 @@ def _vehicle_spec(veh_xml: packed_xml.Node, shared_guns: packed_xml.Node | None,
     return spec
 
 
+def vehicle_role(tags: str) -> dict:
+    """Rola z <tags> w list.xml, np. role_ATSPG_sniper → {"role": "sniper"}; kołowe mają "wheeled".
+    Pojazdy niskich poziomów często nie mają roli."""
+    words = tags.split()
+    out: dict = {}
+    role = next((w for w in words if w.startswith("role_") and w.count("_") >= 2), None)
+    if role:
+        out["role"] = role.rsplit("_", 1)[1]
+    if "wheeledVehicle" in words:
+        out["wheeled"] = True
+    return out
+
+
 def extract_specs(gf: GameFiles, classes: dict[str, int], log=print) -> dict[str, dict]:
     names = _Names(gf)
     specs: dict[str, dict] = {}
@@ -312,7 +325,8 @@ def extract_specs(gf: GameFiles, classes: dict[str, int], log=print) -> dict[str
             if ":" in veh.name:  # atrybuty przestrzeni nazw (xmlns:xmlref), nie pojazdy
                 continue
             key = f"{nation}:{veh.name}"
-            spec = {"name": names.get(veh.text("userString"), veh.name), "class": classes.get(key)}
+            spec = {"name": names.get(veh.text("userString"), veh.name), "class": classes.get(key),
+                    **vehicle_role(veh.text("tags", "") or "")}
             level = _num(veh, "level")
             if level:
                 spec["level"] = int(level)

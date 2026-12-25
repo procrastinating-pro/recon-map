@@ -944,3 +944,141 @@ def test_battle_meta_and_view(tmp_path, cfg):
     assert (info["vehicles"], info["vehicles_same"]) == (1, 1)
     assert app.map_view("19_monastery", MT, 1, "all", 6)["tier_info"]["vehicles_same"] == 0
     assert {t for _, t in app.store("19_monastery").parts} == {0, 5, 7}
+
+
+# ---------- widok dowódcy (arta) ----------
+
+def _command_grid():
+    """Mapa 600×600 m, siatka 60: drużyna 1 jeździ po zachodniej stronie, wróg stoi na wschodzie."""
+    g = MapGrid("19_monastery", [-300, -300, 300, 300], 60)
+    g.data[0, 0, HT, 0, 10:50, 5:30] = 5
+    targets = np.zeros((60, 60))
+    targets[20, 50] = targets[40, 50] = 1.0
+    return g, targets
+
+
+def test_vehicle_role_from_tags():
+    from wotmap.gamefiles import vehicle_role
+    assert vehicle_role("AT-SPG role_ATSPG_sniper HD") == {"role": "sniper"}
+    assert vehicle_role("lightTank role_LT_scout wheeledVehicle") == {"role": "scout", "wheeled": True}
+    assert vehicle_role("SPG role_SPG") == {} and vehicle_role("lightTank") == {}
+
+
+def test_command_groups():
+    from wotmap.command import DEFAULT_GROUPS, allies_groups
+    specs = {"a:td": {"class": TD, "role": "sniper"}, "a:td2": {"class": TD, "role": "assault"},
+             "a:ebr": {"class": LT, "role": "scout", "wheeled": True}, "a:lt": {"class": LT, "role": "scout"},
+             "a:spg": {"class": SPG}}
+    groups = allies_groups(["a:td", "a:td", "a:td2", "a:ebr", "a:lt", "a:spg", "a:nieznany"], specs)
+    assert {(g["cls"], g["role"]): len(g["vehicles"]) for g in groups} == {
+        (LT, ""): 1, (LT, "wheeled"): 1, (TD, "sniper"): 2, (TD, "assault"): 1}
+    assert len(allies_groups([], specs)) == len(DEFAULT_GROUPS)
+
+
+def test_command_role_picks_site():
+    """Dwa równie dobre miejsca TD: snajper dostaje otwarte, szturmowy to z murami po bokach."""
+    from wotmap.command import command_plan
+    g, targets = _command_grid()
+    g.data[2, 0, TD, 0, 20, 15] = g.data[2, 0, TD, 0, 40, 15] = 100
+    g.counts[0, TD] = 20
+    t = _flat_terrain(size=700.0)
+    xs, zs = (t.x0 + np.arange(t.h.shape[1]) * t.step, t.z0 + np.arange(t.h.shape[0]) * t.step)
+    # mury 14–24 m na północ i południe od miejsca w wierszu 40 (z = -105)
+    side = (np.abs(zs + 105) >= 14) & (np.abs(zs + 105) <= 24)
+    t.s = t.h.copy(); t.has_obstacles = True
+    t.s[np.ix_(side, (xs > -200) & (xs < -90))] = 10
+    groups = [{"cls": TD, "role": r, "vehicles": []} for r in ("sniper", "assault")]
+    rows = {r["role"]: r for r in command_plan(g, 1, t, targets, groups, {})}
+    assert rows["sniper"]["cell"][0] < 30 and rows["sniper"]["site"] == "open"
+    assert rows["assault"]["cell"][0] > 30 and rows["assault"]["site"] == "closed"
+
+
+def test_command_support_and_spawn():
+    from wotmap.command import command_plan
+    g, targets = _command_grid()
+    g.data[2, 0, HT, 0, 20, 15] = 100
+    g.data[2, 0, HT, 0, 40, 25] = 50
+    g.counts[0, HT] = 20
+    g.arrive[0, HT, 0, 20, 15] = 3          # pierwsze 10 s bitwy: to spawn, a nie pozycja
+    reach = np.zeros((60, 60)); reach[40, 50] = 1
+    groups = [{"cls": HT, "role": "", "vehicles": []}]
+    row, = command_plan(g, 1, None, targets, groups, {}, reach=reach)
+    assert row["cell"] == (40, 25) and row["label"] == "D1" and row["site"] is None
+    assert row["support"] == 50             # oba cele w 50–400 m, pocisk dolatuje do jednego
+    row, = command_plan(g, 1, None, targets, groups, {})
+    assert row["support"] is None           # miejsce arty nieznane
+
+
+def test_command_scouting():
+    """LT: stanowisko z widokiem na cele, które arta trafi; kołowy dostaje trasę po przejezdnych polach."""
+    from wotmap.command import DANGER_M, command_plan, front, scouting
+    g, targets = _command_grid()
+    t = _flat_terrain(size=700.0)
+    xs = t.x0 + np.arange(t.h.shape[1]) * t.step
+    zs = t.z0 + np.arange(t.h.shape[0]) * t.step
+    t.h[np.ix_(zs > 20, (xs >= 60) & (xs <= 80))] = 40      # grzbiet zasłania północny cel (wiersz 20)
+    groups = [{"cls": LT, "role": r, "vehicles": []} for r in ("", "wheeled")]
+    bases = {"1": [[-240, 0]], "2": [[240, 0]]}
+    line = front(g, 1, bases)
+    sc = scouting(g, 1, t, targets, line.half)
+    spot, route = command_plan(g, 1, t, targets, groups, {}, sc, line=line, bases=bases)
+    assert spot["kind"] == "spot" and spot["see"] >= 50 and spot["joint"] == spot["see"]
+    assert math.dist(spot["xy"], (205, -105)) >= DANGER_M - 10
+    assert route["kind"] == "route" and route["length"] > 0 and route["cell"] != spot["cell"]
+    rows, cols = zip(*(g.cell(*p) for p in route["path"]))
+    assert min(rows) >= 9 and max(rows) <= 50 and max(cols) <= 30
+    # arta nie dosięga niczego: nie ma czego wskazywać
+    assert command_plan(g, 1, t, targets, groups, {}, sc, line=line, reach=np.zeros((60, 60)), bases=bases) == []
+
+
+def test_command_endpoint(tmp_path, replay_file, cfg):
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    from wotmap.server import App, make_handler
+    build([replay_file], cfg, log=lambda *_: None)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(App(cfg)))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{httpd.server_port}/api/command?"
+    try:
+        with urllib.request.urlopen(base + "name=19_monastery&team=1&x=0&z=0&allies=ussr:R04_T-34,%3Cb%3E") as r:
+            got = json.load(r)
+        assert {"rows", "missing"} == set(got)
+        for bad in ("name=../x", "name=19_monastery&team=3", "name=19_monastery&x=nan&z=0"):
+            with pytest.raises(urllib.error.HTTPError) as err:
+                urllib.request.urlopen(base + bad)
+            assert err.value.code == 400
+    finally:
+        httpd.shutdown(); httpd.server_close()
+
+
+def test_command_spawn_in_two_places():
+    """Drużyna startuje w dwóch grupach: trasa rusza z większej, a nie ze środka między nimi."""
+    from wotmap.command import _spawn_cell
+    g, _ = _command_grid()
+    assert _spawn_cell(g, 1, [-295, 295]) == (0, 0)      # bez czasów dotarcia: baza
+    g.arrive[0, HT, 0, 10, 10] = 8
+    g.arrive[0, HT, 0, 50, 50] = 5
+    assert _spawn_cell(g, 1, None) == (10, 10)
+
+
+def test_command_own_half_only():
+    """Lepsze miejsce na połowie wroga odpada, zostaje słabsze na własnej; późna faza się nie liczy."""
+    from wotmap.command import command_plan, front
+    g, targets = _command_grid()
+    g.data[0, :, HT, 0, 28:32, :] = 5                 # przejazd przez całą mapę
+    g.data[2, 0, HT, 0, 30, 45] = 100                 # u wroga
+    g.data[2, 0, HT, 0, 30, 20] = 20                  # u siebie
+    g.data[2, 0, HT, 2, 15, 10] = 500                 # u siebie, ale w końcówce
+    g.counts[0, HT] = 20
+    bases = {"1": [[-240, 0]], "2": [[240, 0]]}
+    line = front(g, 1, bases)
+    assert line.half[30, 20] and not line.half[30, 45]
+    assert not front(g, 2, bases).half[30, 20]
+    row, = command_plan(g, 1, None, targets, [{"cls": HT, "role": "", "vehicles": []}], {}, line=line)
+    assert row["cell"] == (30, 20)
+    assert front(g, 1, {}) is None
+    g.data[0, :, HT, 0, 28:32, 48:52] = 0             # przerwa w przejazdach pod bazą wroga
+    line = front(g, 1, bases)
+    assert line.half[30, 20] and not line.half[30, 45]

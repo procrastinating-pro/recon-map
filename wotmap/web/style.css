@@ -9,6 +9,7 @@
   --text: #dfe5d8;
   --muted: #94a08c;
   --own: #4da3ff;
+  --ally: #5fe0c8;
   --enemy: #ff5b50;
   --ok: #5fd07a;
   --mid: #ffd60a;
@@ -119,6 +120,7 @@ legend { padding: 0 10px 0 0; }
 .layer .sw { width: 12px; height: 12px; flex-shrink: 0; }
 .layer .sw.mark { display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 19px; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .layer .sw.sym { color: var(--enemy); font-size: 14px; line-height: 12px; text-align: center; }
+.layer .sw.cmd { color: var(--ally); font-size: 14px; line-height: 12px; text-align: center; }
 .layer .sw.dash { background: repeating-linear-gradient(90deg, var(--enemy) 0 4px, transparent 4px 7px); height: 3px; }
 .layer .sw.dash.own { background: repeating-linear-gradient(90deg, var(--own) 0 4px, transparent 4px 7px); }
 .layer .sw.los { background: #000; opacity: .6; border: 1px solid #888; }
@@ -138,6 +140,10 @@ legend { padding: 0 10px 0 0; }
 .plan .row:hover { background: rgba(224,168,60,.08); }
 .plan .tag { color: var(--own); font-weight: 700; min-width: 2.2em; }
 .plan .ok { color: var(--ok); } .plan .no { color: var(--enemy); } .plan .mid { color: var(--mid); }
+#command .tag { color: var(--ally); }
+#command .row.on { background: rgba(95,224,200,.12); }
+#command .row b { font-weight: 600; }
+#command .row small { display: block; color: var(--muted); font-size: 11px; }
 .plan .note { color: var(--muted); margin-top: 4px; }
 .roster .cls { display: grid; grid-template-columns: 3.2em 1fr; gap: 6px; }
 .roster .cls .k { color: var(--muted); }

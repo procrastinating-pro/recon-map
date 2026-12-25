@@ -14,8 +14,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from .classes import CLASSES, LABELS, SHORT
+from .classes import CLASSES, LABELS, SHORT, SPG
 from .battles import BattleStore
+from .command import PHASE, allies_groups, command_plan, front, hull_down_spots, scouting
 from .compose import compose, tactical
 from .terrain import Terrain, arty_reach, viewshed
 from .config import Config
@@ -28,6 +29,8 @@ CONTENT_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; c
                  ".css": "text/css; charset=utf-8", ".png": "image/png"}
 WEB_DIR = Path(__file__).parent / "web"
 SAFE_NAME = re.compile(r"^[A-Za-z0-9_\-]+$")
+TAG_OK = re.compile(r"^[a-z]+:[A-Za-z0-9_\-]+$")
+MAX_COORD = 2000.0   # [m] mapy mają najwyżej ok. 1,5 km
 
 
 class App:
@@ -55,6 +58,8 @@ class App:
         ids = self._load_vehicles()
         self.watcher.update_vehicles(self.classes, ids)
         App.terrain.cache_clear()
+        App.scouting.cache_clear()
+        App.command.cache_clear()
 
     def _data_changed(self) -> None:
         """Po auto-update: nowe nazwy map i świeże heatmapy bez restartu serwera."""
@@ -63,6 +68,8 @@ class App:
         App.store.cache_clear()
         App.grid.cache_clear()
         App.map_view.cache_clear()
+        App.scouting.cache_clear()
+        App.command.cache_clear()
 
     last_client = 0.0  # kiedy strona ostatnio pytała o stan (wot.sh nie otwiera wtedy drugiej karty)
 
@@ -194,6 +201,51 @@ class App:
             view["tactical"] = tac
         return view
 
+    def _layer(self, view: dict, layer_id: str) -> np.ndarray | None:
+        layer = next((l for l in view["layers"] if l["id"] == layer_id), None)
+        return np.array(layer["grid"]) if layer else None
+
+    @lru_cache(maxsize=16)
+    def scouting(self, name: str, team: int, tier: int, tier_weight: bool) -> tuple:
+        """(co widać z miejsc, w których drużyna bywa, ocena hull-down, podział na połowy) dla widoku dowódcy. Najdroższa część,
+        a nie zależy od miejsca arty, więc ma osobną pamięć podręczną."""
+        view = self.map_view(name, SPG, team, PHASE, tier, tier_weight=tier_weight)
+        grid = self.grid(name, tier, SPG, team) if tier_weight and tier else self.grid(name)
+        terrain, targets = self.terrain(name), self._layer(view, "targets")
+        if grid is None or targets is None:
+            return None, None, None
+        line = front(grid, team, view["bases"])
+        if terrain is None:
+            return None, None, line
+        return (scouting(grid, team, terrain, targets, line.half if line else None),
+                hull_down_spots(grid, team, terrain), line)
+
+    @lru_cache(maxsize=48)
+    def command(self, name: str, team: int, tier: int = 0, vehicle: str = "",
+                enemy_spg: str | None = None, tier_weight: bool = True, allies: tuple[str, ...] = (),
+                origin: tuple[float, float] | None = None) -> dict:
+        """Widok dowódcy: miejsca dla sojuszników (`allies` = tagi z ekranu ładowania, () = typowe rodzaje)
+        na pierwsze starcie, widziane z arty stojącej w `origin`."""
+        view = self.map_view(name, SPG, team, PHASE, tier, vehicle, enemy_spg, tier_weight)
+        grid = self.grid(name, tier, SPG, team) if tier_weight and tier else self.grid(name)
+        targets = self._layer(view, "targets")
+        if grid is None or targets is None:
+            return {"rows": [], "missing": []}
+        terrain, reach = self.terrain(name), None
+        if terrain is not None and origin is not None:
+            reach = arty_reach(terrain, grid.bounds, *origin, *self.own_gun(vehicle, tier), n=grid.grid)
+        groups = allies_groups(list(allies), self.specs)
+        rows = command_plan(grid, team, terrain, targets, groups, self.specs,
+                            *self.scouting(name, team, tier, tier_weight), reach,
+                            self._layer(view, "cover"), view["bases"], self.cfg.damage_share)
+        for row in rows:
+            cell = row.pop("cell")
+            if row["kind"] == "fire":
+                found = self.store(name).battles_at(team, row["cls"], [PHASES.index(PHASE)], [cell])
+                row["battles"] = max(1, found[0]) if found else None
+        placed = {(row["cls"], row["role"]) for row in rows}
+        return {"rows": rows, "missing": [g for g in groups if (g["cls"], g["role"]) not in placed]}
+
 
 def make_handler(app: App):
     class Handler(BaseHTTPRequestHandler):
@@ -281,14 +333,29 @@ def make_handler(app: App):
                     tier = 0
                 vehicle = q.get("veh", "")
                 espg = q.get("espg")
-                tag_ok = re.compile(r"^[a-z]+:[A-Za-z0-9_\-]+$")
-                if vehicle and not tag_ok.match(vehicle):
+                if vehicle and not TAG_OK.match(vehicle):
                     vehicle = ""
                 if espg is not None:
-                    tags = sorted({t for t in espg.split(",") if tag_ok.match(t)})
+                    tags = sorted({t for t in espg.split(",") if TAG_OK.match(t)})
                     espg = ",".join(tags[:15])
                 return self._json(app.map_view(name, me, team, phase, max(0, min(11, tier)), vehicle, espg,
                                                q.get("tw") != "0"))
+            if p == "/api/command":
+                # widok dowódcy: gdzie warto widzieć sojuszników danego typu, gdy arta stoi w (x, z)
+                name = q.get("name", "")
+                try:
+                    team, tier = int(q.get("team", "1")), int(q.get("tier", "0"))
+                    origin = (float(q["x"]), float(q["z"])) if "x" in q and "z" in q else None
+                except ValueError:
+                    return self._json({"error": "zły parametr"}, HTTPStatus.BAD_REQUEST)
+                if (not SAFE_NAME.match(name) or team not in (1, 2)
+                        or (origin and not all(abs(v) <= MAX_COORD for v in origin))):
+                    return self._json({"error": "zły parametr"}, HTTPStatus.BAD_REQUEST)
+                tags = lambda key: sorted(t for t in q.get(key, "").split(",") if TAG_OK.match(t))[:15]
+                return self._json(app.command(
+                    name, team, max(0, min(11, tier)), next(iter(tags("veh")), ""),
+                    ",".join(sorted(set(tags("espg")))) if "espg" in q else None, q.get("tw") != "0",
+                    tuple(tags("allies")), origin))
             m = re.match(r"^/minimap/([A-Za-z0-9_\-]+)\.png$", p)
             if m:
                 return self._file(app.cfg.maps_dir / m.group(1) / "minimap.png")
