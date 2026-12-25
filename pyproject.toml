@@ -1,6 +1,6 @@
 [project]
 name = "wotmap"
-version = "0.3.2"
+version = "0.4.0"
 description = "Heatmapy pozycji World of Tanks dla każdej klasy czołgów, z wykrywaniem bieżącej mapy"
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.24", "pillow>=10", "pycryptodomex>=3.18"]
