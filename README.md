@@ -11,6 +11,9 @@ na tej mapie podpowiedzi są już o nią mądrzejsze. Bez klikania i bez wysyła
 Zobaczysz ją w przeglądarce, na drugim monitorze albo telefonie. Sama wykrywa trwającą bitwę (mapę, spawn
 i Twój czołg) i pokazuje pozycje dla Twojej klasy: LT, MT, HT, TD albo SPG.
 
+⬇️ **[Pobierz najnowszą wersję](https://github.com/procrastinating-pro/recon-map/releases/latest)**: Windows 10/11 (`-setup.exe`) albo Debian/Ubuntu (`.deb`).
+Jak zainstalować: [Instalatory](#instalatory).
+
 ❤️ **Podoba Ci się Recon Map?** Program jest darmowy. Jeśli chcesz wesprzeć jego rozwój, możesz
 [zostać sponsorem procrastinating-pro na GitHubie](https://github.com/sponsors/procrastinating-pro).
 
@@ -37,7 +40,7 @@ W trakcie bitwy nic nie klikasz, a po bitwie program sam dokłada ją do danych.
 **Nie pokazuje, gdzie wrogowie są teraz**, tylko gdzie zwykle bywali, jak poradnik do mapy.
 
 **Na początku mapa jest prawie pusta**, bo uczy się z Twoich replayów. Szybciej zapełni ją
-[import replayów innych graczy](#import-replayów-innych-graczy). Jak zacząć: [Instalatory](#instalatory),
+[import replayów innych graczy](#import-replayów-innych-graczy). Jak zacząć: [pobierz najnowszą wersję](https://github.com/procrastinating-pro/recon-map/releases/latest),
 a w grze włącz nagrywanie replayów „Wszystkie”.
 
 ## Jak to wygląda
@@ -358,7 +361,7 @@ Usługa startuje razem z sesją. Możesz ją wyłączyć przez `./wot.sh autosta
 
 ## Instalatory
 
-Gotowe pliki są w [wydaniach](https://github.com/procrastinating-pro/recon-map/releases):
+Gotowe pliki są w [najnowszym wydaniu](https://github.com/procrastinating-pro/recon-map/releases/latest):
 
 | System | Plik | Instalacja |
 |---|---|---|
