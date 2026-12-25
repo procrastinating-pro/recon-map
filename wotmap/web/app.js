@@ -347,11 +347,10 @@ function renderLayerList() {
   const low = v && v.layers.some((l) => st.enabled[l.id] && l.low);
   $("info").textContent = v
     ? `Dane: ${b[0]} ${battlesWord(b[0])} ze spawnu 1, ${b[1]} ze spawnu 2. ${tierText(v.tier_info)}` +
-      `Faza: ${phaseLabel(currentPhase())}. ` +
-      `n = ile pojazdów danej klasy jest w danych` +
-      (low ? " (⚠ poniżej 10, po zważeniu: mało wiarygodne, dodaj replaye: ./wot.sh import <folder>)" : "") +
-      `. Wrogów widać w replayach tylko po wykryciu.`
+      `Faza: ${phaseLabel(currentPhase())}.` + (low ? " ⚠ = mało danych, dodaj replaye." : "")
     : "";
+  $("info").title = "n = ile pojazdów danej klasy jest w danych. ⚠ = poniżej 10 (po zważeniu): mało wiarygodne, " +
+    "dodaj replaye: ./wot.sh import <folder>. Wrogów widać w replayach tylko po wykryciu.";
 }
 
 function tierText(t) {

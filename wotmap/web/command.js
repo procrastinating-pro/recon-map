@@ -89,13 +89,12 @@ function renderCommand() {
   const rows = cmd.rows.map((r) => `<div class="row ${r.label === st.commandPick ? "on" : ""}" data-label="${r.label}" title="Kliknij, by wyróżnić na mapie">
       <span class="tag">${r.label}</span><span><b>${commandTitle(r)}</b>${r.vehicles.length ? `: ${r.vehicles.map(name).join(", ")}` : ""}
       <small>${commandBits(r).join(" · ")}</small></span></div>`);
-  const notes = [cmd.live ? "Czołgi z Twojej drużyny według listy z ekranu ładowania."
+  const notes = [cmd.live ? "Czołgi z listy na ekranie ładowania."
                           : "Bez trwającej bitwy: typowe rodzaje czołgów."];
   if (cmd.from) notes.push(`Twoje wsparcie liczone z: ${esc(cmd.from)}.`);
   if (cmd.missing.length) notes.push(`Bez miejsca (za mało danych albo stąd nie dosięgasz celów): ${cmd.missing.map(commandTitle).join(", ")}.`);
-  notes.push("Pierwsze 2 minuty, tylko Twoja połowa mapy.");
-  notes.push("To podpowiedź, nie ranking: miejsca są z zakończonych bitew i terenu, bez krzaków.");
-  box.innerHTML = `<h3>Widok dowódcy · pierwsze starcie</h3>${rows.join("")}${notes.map((n) => `<div class="note">${n}</div>`).join("")}`;
+  notes.push("Pierwsze 2 minuty, Twoja połowa mapy. Podpowiedź z dawnych bitew i terenu (bez krzaków), nie ranking.");
+  box.innerHTML = `<h3>Widok dowódcy · pierwsze starcie</h3>${rows.join("")}<div class="note">${notes.join(" ")}</div>`;
   box.hidden = false;
   box.querySelectorAll(".row").forEach((el) => el.addEventListener("click", () => {
     st.commandPick = st.commandPick === el.dataset.label ? null : el.dataset.label;
