@@ -50,12 +50,12 @@ a w grze włącz nagrywanie replayów „Wszystkie”.
 
 *Macierz starć: Twój czołg przeciw każdemu przeciwnikowi z bitwy.*
 
+![Artyleria na Karelii: widok dowódcy, cele, pozycje i miejsca, do których pocisk nie doleci](docs/img/arta.jpg)
+
+*Arta: widok dowódcy z miejscami dla sojuszników D1, D2… na pierwsze starcie, trasa kołowego LT, typowe cele i miejsca, do których pocisk nie doleci (szare, w ukośne pasy).*
+
 <details>
-<summary>Więcej: widok dla arty i styl „Heatmapa”</summary>
-
-![Artyleria na Ensku: cele, pozycje i miejsca, do których pocisk nie doleci](docs/img/arta.jpg)
-
-*Arta: typowe cele, dobre pozycje i miejsca, do których pocisk nie doleci (szare, w ukośne pasy).*
+<summary>Więcej: styl „Heatmapa”</summary>
 
 ![Berlin w stylu Heatmapa](docs/img/heatmapa.jpg)
 
@@ -167,6 +167,32 @@ pozostałe klasy: P1). Panel pokazuje „Liczone z: …”.
   jest wyłącznie pozycja **Twojego** pojazdu, czyli to, co i tak widzisz w grze. Nie daje
   żadnej ukrytej wiedzy; pozycji innych pojazdów program nie zapamiętuje. Serwer udostępnia ją
   tylko wtedy, gdy strona z włączoną opcją o nią prosi.
+
+## Widok dowódcy (arta)
+
+Grając artą, masz czas się rozglądać. Panel „Widok dowódcy” i turkusowe znaki **D1, D2…** pokazują,
+gdzie warto widzieć sojuszników danego typu, żeby dało się ich wesprzeć **w pierwszym starciu**. Niezależnie
+od wybranej fazy liczą się pierwsze 2 minuty i tylko Twoja połowa mapy: pola, do których Twoja drużyna ma drogą
+bliżej niż wróg (gdy na mapie są bitwy tylko z jednego spawnu: bliżej w linii prostej), z typowymi celami w promieniu 500 m. W trakcie bitwy typy biorą się
+z listy czołgów na ekranie ładowania, bez bitwy widać typowe rodzaje. Kliknięcie wiersza wyróżnia miejsce.
+
+- **MT, HT, TD**: miejsca wybierają replaye (dobre pozycje danej klasy, bez pól spawnu), a teren je
+  opisuje: otwarta linia strzału, osłony po bokach (budynek albo skarpa), hull-down, osłona przed wrogą artą.
+  Rola z plików gry przesuwa wybór: snajperskie w stronę otwartych miejsc, szturmowe w stronę osłoniętych.
+- **LT według rozpoznania, nie obrażeń.** Gąsienicowy dostaje stanowisko, z którego widać najwięcej typowych
+  pozycji wroga (nie bliżej niż 150 m), kołowy trasę ze spawnu do punktu, w którym powinien zawrócić.
+  Trasa biegnie po polach, którymi w replayach ktoś jechał.
+- **Wesprzesz N% celów w pobliżu**: do jakiej części typowych celów 50–400 m od tego miejsca doleci Twój
+  pocisk. Liczone z klikniętego punktu albo Twojej pozycji, a dopóki stoisz na spawnie, z najlepszej pozycji P.
+
+Ograniczenia:
+
+- **To podpowiedź, nie ranking.** Na 114 bitwach sam teren nie przewidywał, gdzie czołg wypadnie dobrze,
+  a miejsca z innych bitew na tej samej mapie tylko słabo. Rola mówi, jak te czołgi zwykle grają; nie
+  sprawdzaliśmy, czy dopasowanie roli do miejsca poprawia wynik.
+- Większość miejsc wynika na razie z jednej bitwy (żółte „z 1 bitwy”).
+- Krzaków nie ma w danych: wiadomo, skąd LT zobaczy wroga, ale nie, gdzie się schowa.
+- Widok nie wie, gdzie sojusznicy są teraz, i nie śledzi ich (patrz „Zgodność z zasadami gry”).
 
 ## Czasy dotarcia (linie fazowe)
 
@@ -428,6 +454,7 @@ wotmap/gamefiles.py   extract z res/packages/*.pkg
 wotmap/heatmap.py     agregacja: [rodzaj, drużyna, klasa, faza, wiersz, kolumna]
 wotmap/battles.py     zapis osobno dla każdej bitwy, sumowanie z wagami (poziom bitwy i czołgu)
 wotmap/compose.py     warstwy zależne od klasy gracza
+wotmap/command.py     widok dowódcy dla arty: miejsca dla sojuszników według typu
 wotmap/live.py        wykrywanie bitwy z game.log i temp.wotreplay
 wotmap/autoupdate.py  dokładanie bitw po powrocie do garażu, przeładowanie po imporcie
 wotmap/importer.py    import replayów innych graczy
