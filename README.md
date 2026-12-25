@@ -42,9 +42,9 @@ a w grze włącz nagrywanie replayów „Wszystkie”.
 
 ## Jak to wygląda
 
-![Tiger II na Berlinie: najlepsze pozycje, typowe miejsca wrogów, plan na start i składy drużyn](docs/img/bitwa-ht.jpg)
+![Tiger II na Prochorowce: najlepsze pozycje, pole widzenia, typowe miejsca wrogów, plan na start i składy drużyn](docs/img/bitwa-ht.jpg)
 
-*Ciężki czołg: najlepsze pozycje P1–P3, typowe miejsca wrogów, plan na start i składy drużyn.*
+*Ciężki czołg: najlepsze pozycje P1–P3, typowe miejsca wrogów, plan na start i składy drużyn. Przyciemnione w niebieskim okręgu: czego nie widać z P1.*
 
 ![Macierz starć: przebicie, liczba strzałów, wykrycie i DPM przeciw każdemu przeciwnikowi](docs/img/macierz-starc.jpg)
 
@@ -57,9 +57,9 @@ a w grze włącz nagrywanie replayów „Wszystkie”.
 <details>
 <summary>Więcej: styl „Heatmapa”</summary>
 
-![Berlin w stylu Heatmapa](docs/img/heatmapa.jpg)
+![Prochorowka w stylu Heatmapa](docs/img/heatmapa.jpg)
 
-*Ten sam Berlin w stylu „Heatmapa”.*
+*Ta sama Prochorowka w stylu „Heatmapa”.*
 
 </details>
 
