@@ -26,16 +26,22 @@ HD_AHEAD = (4.0, 16.0)          # [m] gdzie szukamy grzbietu przed pojazdem
 
 NEAR_ORIGIN = 10.0   # [m] wokół strzelca/obserwatora przeszkód nie liczymy
 NEAR_TARGET = 4.0
+BLOCKED_H = 1.0      # [m] przeszkoda wyższa niż tyle: w tym punkcie nie stanie czołg
+FREE_MAX = 30.0      # [m] jak daleko szukamy wolnego miejsca obok
+FREE_GAP = 3.0       # [m] tyle wolnego miejsca wokół, żeby zmieścił się czołg
 
 
 class Terrain:
-    """h = grunt, s = powierzchnia z przeszkodami (max(grunt, wierzch budynku/skały))."""
+    """h = grunt, obs = wierzch przeszkody (−inf = brak) na tej samej albo gęstszej siatce."""
 
     def __init__(self, h: np.ndarray, x0: float, z0: float, step: float, obstacles: np.ndarray | None = None):
         self.h = h.astype(np.float32)
-        self.s = self.h if obstacles is None else np.fmax(self.h, obstacles.astype(np.float32))
-        self.has_obstacles = obstacles is not None
         self.x0, self.z0, self.step = float(x0), float(z0), float(step)
+        self.has_obstacles = obstacles is not None
+        self.obs, self.obs_step = None, self.step
+        if obstacles is not None:
+            self.obs = np.nan_to_num(obstacles.astype(np.float32), nan=-np.inf)
+            self.obs_step = self.step * (self.h.shape[1] - 1) / (self.obs.shape[1] - 1)
 
     @classmethod
     def load(cls, path: Path) -> "Terrain | None":
@@ -50,17 +56,45 @@ class Terrain:
                 obs = np.where(raw <= -32767, np.nan, raw.astype(np.float32) / 10.0)
             return cls(h, x0, z0, step, obs)
 
+    def _obstacle(self, x, z):
+        """Wierzch przeszkody w najbliższym oczku (bez interpolacji, żeby budynki nie rosły)."""
+        c = np.clip(np.rint((np.asarray(x) - self.x0) / self.obs_step), 0, self.obs.shape[1] - 1).astype(np.int64)
+        r = np.clip(np.rint((np.asarray(z) - self.z0) / self.obs_step), 0, self.obs.shape[0] - 1).astype(np.int64)
+        return self.obs[r, c]
+
     def surface(self, x, z):
         """Wysokość tego, w co trafi pocisk / co zasłania widok: teren albo wierzch przeszkody."""
-        return self._sample(self.s, x, z)
+        h = self.height(x, z)
+        return np.maximum(h, self._obstacle(x, z)) if self.has_obstacles else h
 
     def along(self, x, z, from_origin, to_target):
         """Wysokość przeszkody na torze: przy samym strzelcu i przy celu tylko grunt
         (czołg nie stoi w budynku; bbox modeli bywa większy niż ściany)."""
+        h = self.height(x, z)
         if not self.has_obstacles:
-            return self.height(x, z)
+            return h
         near = (from_origin < NEAR_ORIGIN) | (to_target < NEAR_TARGET)
-        return np.where(near, self.height(x, z), self.surface(x, z))
+        return np.where(near, h, np.maximum(h, self._obstacle(x, z)))
+
+    def free_spot(self, x: float, z: float) -> tuple[float, float]:
+        """Najbliższe miejsce, w którym zmieści się czołg. Pozycja z heatmapy to środek komórki,
+        więc potrafi wypaść w środku budynku i nic z niej nie widać.
+        Punkt poza przeszkodą albo bez wolnego miejsca w pobliżu zostaje bez zmian."""
+        if not self.has_obstacles or float(self.surface(x, z) - self.height(x, z)) <= BLOCKED_H:
+            return x, z
+        step = self.obs_step
+        gap, reach = math.ceil(FREE_GAP / step), math.ceil(FREE_MAX / step)
+        r, c = round((z - self.z0) / step), round((x - self.x0) / step)
+        rows = np.arange(max(0, r - reach - gap), min(self.obs.shape[0], r + reach + gap + 1))
+        cols = np.arange(max(0, c - reach - gap), min(self.obs.shape[1], c + reach + gap + 1))
+        if not rows.size or not cols.size:
+            return x, z
+        xs, zs = np.meshgrid(self.x0 + cols * step, self.z0 + rows * step)
+        blocked = np.pad(self.surface(xs, zs) - self.height(xs, zs) > BLOCKED_H, gap, constant_values=True)
+        tight = np.lib.stride_tricks.sliding_window_view(blocked, (2 * gap + 1,) * 2).any(axis=(2, 3))
+        d = np.where(tight, np.inf, np.hypot(xs - x, zs - z))
+        i = np.unravel_index(int(d.argmin()), d.shape)
+        return (float(xs[i]), float(zs[i])) if d[i] <= FREE_MAX else (x, z)
 
     def height(self, x, z):
         """Wysokość gruntu (interpolacja dwuliniowa), działa na tablicach."""
@@ -98,6 +132,7 @@ def _los_clear(t: Terrain, ox, oz, oy, tx, tz, ty, samples: int = 64, margin: fl
 
 def viewshed(t: Terrain, bounds: list[float], x: float, z: float, radius: float, n: int = 128) -> np.ndarray:
     """Komórki (n×n), które widać z punktu (x, z) w promieniu `radius`."""
+    x, z = t.free_spot(x, z)
     gx, gz = cell_centers(bounds, n)
     oy = float(t.height(x, z)) + EYE_H
     dist = np.hypot(gx - x, gz - z)
@@ -121,6 +156,7 @@ def arty_cover(t: Terrain, bounds: list[float], sources: list[tuple[float, float
     v2 = speed * speed
     f = np.linspace(0.05, 0.95, samples).reshape(-1, 1, 1)
     for sx, sz, w in sources:
+        sx, sz = t.free_spot(sx, sz)
         sy = float(t.height(sx, sz)) + ARTY_GUN_H
         dx, dz = gx - sx, gz - sz
         d = np.maximum(np.hypot(dx, dz), 1.0)
@@ -214,6 +250,7 @@ def arty_reach(t: Terrain, bounds: list[float], x: float, z: float, speed: float
                elevation: float = 45.0, n: int = 128, samples: int = 56) -> np.ndarray:
     """Dla arty stojącej w (x, z): 0 = poza zasięgiem, 1 = pocisk doleci, 2 = tor zasłania teren.
     Niski łuk jak w grze, z uwzględnieniem różnicy wysokości i maks. podniesienia lufy."""
+    x, z = t.free_spot(x, z)
     gx, gz = cell_centers(bounds, n)
     sy = float(t.height(x, z)) + ARTY_GUN_H
     ty = t.height(gx, gz) + ARTY_AIM_H

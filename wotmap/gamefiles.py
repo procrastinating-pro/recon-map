@@ -20,7 +20,7 @@ from . import packed_xml
 from .classes import class_from_tags
 
 # Zmiana tego, co wyciągamy z gry = ponowny extract (wot.sh porównuje z data/.extract_version).
-EXTRACT_VERSION = 4
+EXTRACT_VERSION = 5
 
 # Kolejność nacji w kliencie (nations.py); indeks wchodzi do compactDescr.
 NATIONS = ("ussr", "germany", "usa", "china", "france", "uk", "japan", "czech", "sweden", "poland", "italy")
@@ -411,6 +411,11 @@ def extract_terrain(gf: GameFiles, map_name: str, bounds: list[float], margin: f
 
 ROCK_WORDS = ("rock", "cliff", "stone", "boulder")
 WALL_WORDS = ("stone", "wall", "concrete", "brick")
+# Puste w środku: dachy hal, wnętrza i zawalone kamienice. Prostopadłościan wokół nich zasłania
+# miejsca, przez które czołgi w replayach normalnie jeżdżą.
+HOLLOW_WORDS = ("roof", "interior", "indoor", "028_coverright_crash")
+HANGING_M = 2.0      # [m] bryła zaczynająca się wyżej nad gruntem (dach, piętro, suwnica) nie zasłania widoku z czołgu
+OBSTACLE_STEP = 1.0  # [m] siatka przeszkód; na siatce terenu (do 3 m) budynki rosły w stronę ulic
 
 
 def _sections(b: bytes) -> dict[str, tuple[int, int]]:
@@ -464,7 +469,7 @@ def _keep_model(name: str, size) -> str | None:
     parts = low.split("/")
     cat = parts[1] if len(parts) > 2 and parts[0] == "content" else ""
     if cat == "buildings":
-        return "b"
+        return None if any(k in low for k in HOLLOW_WORDS) else "b"
     if cat == "environment":
         # skały pomijamy: wzgórza są już w mapie wysokości, a prostopadłościan wokół
         # nieregularnej bryły zasłaniałby dużo więcej niż w grze
@@ -476,11 +481,17 @@ def _keep_model(name: str, size) -> str | None:
     return None
 
 
-def extract_obstacles(gf: GameFiles, map_name: str, shape: tuple[int, int], x0: float, z0: float, step: float):
-    """Wysokość wierzchu przeszkód [m n.p.m.] na siatce terenu; NaN = brak przeszkody."""
+def extract_obstacles(gf: GameFiles, map_name: str, h, x0: float, z0: float, step: float):
+    """Wysokość wierzchu przeszkód [m n.p.m.] na siatce terenu zagęszczonej do OBSTACLE_STEP;
+    NaN = brak przeszkody. h = wysokości gruntu."""
     import numpy as np
     from PIL import Image, ImageDraw
+    from .terrain import Terrain
 
+    ground = Terrain(h, x0, z0, step)
+    dense = math.ceil(step / OBSTACLE_STEP)
+    step /= dense
+    shape = [(n - 1) * dense + 1 for n in h.shape]
     b = gf.read(f"spaces/{map_name}/space.bin")
     if not b:
         return None
@@ -518,6 +529,9 @@ def extract_obstacles(gf: GameFiles, map_name: str, shape: tuple[int, int], x0: 
         world = corners @ mats[k][:3, :3] + mats[k][3, :3]
         top = float(world[:, 1].max())
         foot = world[[0, 1, 5, 4]][:, [0, 2]]  # dolne narożniki (indeks = 4·x + 2·y + z, y = lo), po obwodzie
+        at = np.vstack([foot, foot.mean(axis=0)])
+        if float(world[:, 1].min()) - float(ground.height(at[:, 0], at[:, 1]).max()) > HANGING_M:
+            continue
         # siatka terenu: kolumna = x, wiersz = z rosnąco
         pts = [((x - x0) / step, (z - z0) / step) for x, z in foot]
         polys.append((top, pts))
@@ -585,7 +599,7 @@ def extract_all(game_dir: Path, data_dir: Path, log=print) -> None:
             to_dm = lambda a: np.clip(np.round(np.nan_to_num(a, nan=-3276.7) * 10), -32767, 32767).astype(np.int16)
             extra = {}
             try:
-                obs = extract_obstacles(gf, name, h.shape, x0, z0, step)
+                obs = extract_obstacles(gf, name, h, x0, z0, step)
             except (ValueError, IndexError, KeyError) as exc:
                 log(f"  {name}: budynki pominięte ({exc})")
                 obs = None

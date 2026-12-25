@@ -251,6 +251,7 @@ def site(terrain: tr.Terrain, x: float, z: float, direction: tuple[float, float]
     """(widok, osłona) 0–1 dla miejsca: jaką część terenu 50–400 m w stronę wroga (±45°) widać i na ilu
     kierunkach po bokach (60–120°) do 40 m stoi coś wyższego o ≥ 3 m (budynek, skarpa)."""
     ux, uz = direction
+    x, z = terrain.free_spot(x, z)
 
     def rays(deg, d):
         a = np.radians(deg)[:, None]

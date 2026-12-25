@@ -255,10 +255,13 @@ albo 3,125 m, z kafli `spaces/<mapa>/*.cdata_processed`).
 **Budynki** (od wersji danych 3): `extract` czyta ze `spaces/<mapa>/space.bin` obiekty
 statyczne (sekcje BSMI: macierze instancji, BSMO: bbox i nazwy modeli). Brane są budynki, mury,
 wagony i wraki od 2 m wysokości, jako prostopadłościany z bbox modelu, zapisane w `terrain.npz`
-jako wysokość wierzchu (`obj_dm`). Uwzględniają je pole widzenia, tor lotu arty, osłona przed
+jako wysokość wierzchu (`obj_dm`, siatka ok. 1 m). Uwzględniają je pole widzenia, tor lotu arty, osłona przed
 artą i widok znad grzbietu przy hull-down (sam grzbiet HD to tylko teren). Ograniczenia:
 
-- bbox bywa większy niż ściany (np. dom w kształcie L), więc budynki zasłaniają odrobinę za dużo;
+- bbox bywa większy niż ściany (np. dom w kształcie L), więc w gęstej zabudowie pole widzenia jest zaniżone.
+  Na Ensku i Berlinie program uznaje za możliwe tylko 33–39% trafień z replayów, na otwartych mapach ok. 75%;
+- dachy, wnętrza hal i część ruin są pominięte, bo czołgi pod nimi i przez nie jeżdżą;
+- gdy pozycja P wypada w budynku, widok liczy się z najbliższego wolnego miejsca (do 30 m);
 - 10 m wokół strzelca i 4 m przy celu przeszkody są pomijane (czołg nie stoi w budynku);
 - **skał, drzew i krzaków nie ma**: wzgórza są w mapie wysokości, a prostopadłościan wokół
   skały zasłaniałby dużo więcej niż w grze. Domy zniszczalne liczone są jak całe.

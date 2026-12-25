@@ -677,6 +677,9 @@ def test_keep_model_filter():
     assert _keep_model("content/GatesAndFences/hd_gaf_026_WoodFence/x.primitives", (5, 2.5, 0.3)) is None
     assert _keep_model("content/Environment/hd_env_EU_001_Cliff_rocks/x.primitives", (20, 15, 20)) is None
     assert _keep_model("content/Buildings/tiny/x.primitives", (1, 1, 1)) is None
+    for hollow in ("hd_bld_UNI_008_WorkshopNew_Roof_01a", "hd_bld_EU_033_KitCrashHouses_Interior_01",
+                   "hd_bld_EU_028_CoverRight_crash_01"):   # pod dachem i w ruinach da się jechać
+        assert _keep_model(f"content/Buildings/x/normal/lod0/{hollow}.primitives", (30, 10, 20)) is None
 
 
 def test_arty_plan_cover(tmp_path, cfg):
@@ -985,8 +988,8 @@ def test_command_role_picks_site():
     xs, zs = (t.x0 + np.arange(t.h.shape[1]) * t.step, t.z0 + np.arange(t.h.shape[0]) * t.step)
     # mury 14–24 m na północ i południe od miejsca w wierszu 40 (z = -105)
     side = (np.abs(zs + 105) >= 14) & (np.abs(zs + 105) <= 24)
-    t.s = t.h.copy(); t.has_obstacles = True
-    t.s[np.ix_(side, (xs > -200) & (xs < -90))] = 10
+    t.obs = np.full_like(t.h, -np.inf); t.has_obstacles = True
+    t.obs[np.ix_(side, (xs > -200) & (xs < -90))] = 10
     groups = [{"cls": TD, "role": r, "vehicles": []} for r in ("sniper", "assault")]
     rows = {r["role"]: r for r in command_plan(g, 1, t, targets, groups, {})}
     assert rows["sniper"]["cell"][0] < 30 and rows["sniper"]["site"] == "open"
@@ -1082,3 +1085,32 @@ def test_command_own_half_only():
     g.data[0, :, HT, 0, 28:32, 48:52] = 0             # przerwa w przejazdach pod bazą wroga
     line = front(g, 1, bases)
     assert line.half[30, 20] and not line.half[30, 45]
+
+
+def test_view_from_inside_building_uses_nearest_free_spot():
+    """Środek komórki wypada w bryle budynku: liczymy z wolnego miejsca obok, a nie „na ślepo”."""
+    from wotmap.terrain import BLOCKED_H, Terrain, arty_reach, viewshed
+    n, step = 201, 3.0
+    h = np.zeros((n, n), np.float32)
+    obs = np.full((n, n), np.nan, np.float32)
+    obs[92:109, 95:106] = 15.0               # budynek 48 × 30 m wokół (0, 0)
+    t = Terrain(h, -300, -300, step, obs)
+    bounds = [-300, -300, 300, 300]
+    x, z = t.free_spot(0.0, 0.0)
+    assert float(t.surface(x, z) - t.height(x, z)) <= BLOCKED_H and np.hypot(x, z) <= 30
+    assert t.free_spot(100.0, 50.0) == (100.0, 50.0)
+    vis = viewshed(t, bounds, 0, 0, 280, n=60)
+    assert 0.3 < vis.mean() < 0.65           # widać teren przed ścianą, budynek nadal zasłania drugą stronę
+    assert (arty_reach(t, bounds, 0, 0, 200, 20, n=60) == 1).any()
+    obs[:] = 15.0                            # nie ma gdzie stanąć: punkt bez zmian
+    assert Terrain(h, -300, -300, step, obs).free_spot(0.0, 0.0) == (0.0, 0.0)
+
+
+def test_obstacles_on_denser_grid_do_not_grow():
+    """Ściana na siatce 1 m kończy się tam, gdzie w danych, choć teren ma oczko 4 m."""
+    from wotmap.terrain import Terrain
+    obs = np.full((201, 201), np.nan, np.float32)
+    obs[90:111, 100:111] = 12.0              # x od 0 do 10 m
+    t = Terrain(np.zeros((51, 51), np.float32), -100, -100, 4.0, obs)
+    assert t.obs_step == 1.0
+    assert t.surface(np.array([-1.0, 0.0, 10.0, 11.0]), np.zeros(4)).tolist() == [0.0, 12.0, 12.0, 0.0]
