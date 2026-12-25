@@ -11,8 +11,14 @@ na tej mapie podpowiedzi są już o nią mądrzejsze. Bez klikania i bez wysyła
 Zobaczysz ją w przeglądarce, na drugim monitorze albo telefonie. Sama wykrywa trwającą bitwę (mapę, spawn
 i Twój czołg) i pokazuje pozycje dla Twojej klasy: LT, MT, HT, TD albo SPG.
 
-⬇️ **[Pobierz najnowszą wersję](https://github.com/procrastinating-pro/recon-map/releases/latest)**: Windows 10/11 (`-setup.exe`) albo Debian/Ubuntu (`.deb`).
-Jak zainstalować: [Instalatory](#instalatory).
+### ⬇️ Pobierz
+
+| System | Instalator | Jak zainstalować |
+|---|---|---|
+| 🪟 **Windows** 10/11 (64-bit) | [Pobierz `.exe`](https://github.com/procrastinating-pro/recon-map/releases/latest) | uruchom plik `recon-map-…-setup.exe` |
+| 🐧 **Linux**: Debian 12+, Ubuntu 24.04+ | [Pobierz `.deb`](https://github.com/procrastinating-pro/recon-map/releases/latest) | `sudo apt install ./recon-map_*_all.deb` |
+
+Linki otwierają najnowsze wydanie; plik wybierz z listy „Assets”. Szczegóły: [Instalatory](#instalatory).
 
 ❤️ **Podoba Ci się Recon Map?** Program jest darmowy. Jeśli chcesz wesprzeć jego rozwój, możesz
 [zostać sponsorem procrastinating-pro na GitHubie](https://github.com/sponsors/procrastinating-pro).
