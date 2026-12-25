@@ -152,6 +152,9 @@ natężenia, gruby = 65%). Do tego znaki w uproszczonym stylu APP-6:
 
 Na start wszystkie warstwy i opcje są włączone; wyłączone ręcznie przełączniki zapamiętuje przeglądarka.
 
+Na szerokim ekranie wszystko mieści się bez przewijania: mapa na środku, plan i składy po lewej (grając artą:
+plan i widok dowódcy, a składy po prawej), ustawienia po prawej. Gdy miejsca jest mało, tekst w panelach się zmniejsza.
+
 Styl „Heatmapa” w panelu przywraca dawne plamy.
 
 ## Bez klikania: punkt analizy, plan na start, skład bitwy
@@ -214,7 +217,7 @@ Pod kursorem widać czasy per klasa, np. „wróg najwcześniej: LT 0:25 · MT 0
 
 ## Macierz starć
 
-Pod mapą, dla wybranego pojazdu, porównanie z najczęstszymi przeciwnikami z Twoich replayów
+Przycisk **Macierz starć** w górnym pasku pokazuje zamiast mapy, dla wybranego pojazdu, porównanie z najczęstszymi przeciwnikami z Twoich replayów
 (±2 poziomy). Przeciwników można dopisać ręcznie. Kolumny:
 
 - **Ty → on**: Twoje przebicie na wybranym dystansie przeciw nominalnemu pancerzowi kadłuba

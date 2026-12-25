@@ -12,6 +12,8 @@ Update this section when something here changes; check `git log` and the release
 
 - **Released:** 0.4.0 (`.deb` and Windows installer), which adds the commander view below. 0.3.2 added the number of battles behind each of P1–P3 (`BattleStore.battles_at`, a true count without weights). 0.3.1 brought a clearer artillery "shell does not reach" overlay (grey, striped, outlined; enemy-artillery cover drawn as an outline only). 0.3.0 brought the command-post look, weighting of the player's class by each vehicle's own tier (`FORMAT` 5), vehicle name and tier in the battle banner.
 - **Commander view (0.4.0)** for artillery (`command.py`, `web/command.js`, `/api/command`): spots D1, D2… for allies grouped by class and role, for the first clash only (phase `early`, own half of the map; the owner asked for this explicitly). Built at the owner's request as an exception to the decision below. Checked in headless Firefox with simulated battles, not yet in a real one.
+- **Unreleased (after 0.4.0):** one-screen layout (`web/layout.js`). Fits 1920×1080 and 2560×1440 at 100% scaling; smaller windows shrink the side panels, below about 1250 px the page scrolls.
+- **Known bug, fix offered:** on some maps (Berlin, Ensk…) P1 falls inside a building's bounding box, so the field of view computed from it is almost empty (HT: 12 of 84 views).
 - **Measured on 114 battles, so do not build features that assume otherwise:** small groups (1–2 tanks) do not clearly die earlier than larger ones; terrain alone does not predict damage dealt minus taken on unseen maps; spots good in other battles on the same map help only weakly. Artillery often dies about a minute after one of its 3 nearest allies. Sniper TDs hit from farther and stand in less cover than assault TDs. Wheeled LTs spot as many enemies as tracked ones but get less assisted damage.
 - **Decision: no new map features for now, collect data first.** The local data has 113 battles on 42 maps (at most 5 on one map); maps become useful from about 30 battles each. Importing other players' replays is the fastest way there.
 - **Waiting for more data:** a won/lost filter or extra weight for wins. `won` is already stored per battle but unused, so this is a new weight function, not a format change.
@@ -72,7 +74,7 @@ The server runs two daemon threads:
 
 **Reload signalling:** every build writes `data/.last_build`. `AutoUpdater` watches it, clears the `store`/`grid`/`map_view`/`scouting`/`command` caches and bumps `data_version`, and the page then reloads its view. This is how a terminal `import` reaches a running server without a restart. `extract` likewise writes `data/.extract_version` last, which makes the server reload classes, ids, specs and terrain.
 
-**Frontend** (`wotmap/web/`): plain scripts sharing globals, loaded in the order `tactical.js`, `matrix.js`, `command.js`, `app.js`. `app.js` holds the `st` state, API calls and drawing. The server only serves top-level asset names matching `[a-z]+\.(js|css)`.
+**Frontend** (`wotmap/web/`): plain scripts sharing globals, loaded in the order `tactical.js`, `matrix.js`, `command.js`, `app.js`, `layout.js`. `layout.js` keeps everything on one screen (shrinks side panels via CSS `zoom`, moves the roster, switches map/matrix); its media query must match the one in `style.css`. `app.js` holds the `st` state, API calls and drawing. The server only serves top-level asset names matching `[a-z]+\.(js|css)`.
 
 ## Invariants
 
