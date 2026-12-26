@@ -18,7 +18,6 @@ def main(argv=None) -> int:
     p_start = sub.add_parser("start", help="zrób wszystko: znajdź grę, odśwież dane, uruchom serwer i przeglądarkę")
     p_start.add_argument("--game-dir", type=Path, default=argparse.SUPPRESS, help="katalog gry (z WorldOfTanks.exe)")
     p_start.add_argument("--port", type=int)
-    p_start.add_argument("--lan", action="store_true", help="dostęp z telefonu w sieci lokalnej")
     p_start.add_argument("--no-browser", action="store_true")
     p_start.add_argument("--pause", action="store_true", help="po błędzie czekaj na Enter (skrót w menu)")
     sub.add_parser("locate", help="znajdź instalację WoT (Wine/Lutris/Steam/Bottles)")
@@ -34,7 +33,6 @@ def main(argv=None) -> int:
     p_imp = sub.add_parser("import", help="dodaj replaye innych graczy (pliki, foldery, .zip)")
     p_imp.add_argument("paths", nargs="+", type=Path)
     p_serve = sub.add_parser("serve", help="uruchom serwer z mapą")
-    p_serve.add_argument("--host", default="127.0.0.1", help="0.0.0.0 = dostęp z telefonu w LAN")
     p_serve.add_argument("--port", type=int)
 
     args = ap.parse_args(argv)
@@ -44,7 +42,7 @@ def main(argv=None) -> int:
     if args.cmd == "start":
         from .launcher import run
         return run(pause=args.pause, config=args.config, game_dir=args.game_dir, port=args.port,
-                   lan=args.lan, browser=not args.no_browser)
+                   browser=not args.no_browser)
     cfg = config_mod.load(args.config)
     if args.game_dir:
         cfg.game_dir = args.game_dir.expanduser()
@@ -119,7 +117,7 @@ def main(argv=None) -> int:
         from .server import serve
         if args.port:
             cfg.port = args.port
-        serve(cfg, args.host)
+        serve(cfg)
         return 0
     return 1
 

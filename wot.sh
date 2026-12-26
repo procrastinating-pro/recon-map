@@ -2,7 +2,6 @@
 # Uruchamianie i aktualizacja wot-map-helper.
 #
 #   ./wot.sh                 = start: aktualizuje dane, uruchamia serwer w tle, otwiera przeglądarkę
-#   ./wot.sh start --lan     serwer dostępny z telefonu w sieci lokalnej
 #   ./wot.sh start --fg      serwer na pierwszym planie (Ctrl+C kończy)
 #   ./wot.sh stop            zatrzymuje serwer
 #   ./wot.sh restart
@@ -188,10 +187,9 @@ open_browser() {
 }
 
 start_server() {
-    local host="127.0.0.1" fg=""
+    local fg=""
     for arg in "$@"; do
         case "$arg" in
-            --lan) host="0.0.0.0" ;;
             --fg) fg=1 ;;
             --no-browser) NO_BROWSER=1 ;;
             *) die "nieznana opcja: $arg" ;;
@@ -209,16 +207,15 @@ start_server() {
     if [[ -n "$fg" ]]; then
         info "Serwer na pierwszym planie (Ctrl+C kończy)"
         (wait_for_server && open_browser) &
-        exec "$PY" -m wotmap serve --host "$host"
+        exec "$PY" -m wotmap serve
     fi
 
     info "Uruchamiam serwer w tle"
     mkdir -p "$DATA"
-    nohup "$PY" -m wotmap serve --host "$host" >"$LOGFILE" 2>&1 &
+    nohup "$PY" -m wotmap serve >"$LOGFILE" 2>&1 &
     echo $! > "$PIDFILE"
     if wait_for_server; then
         ok "Serwer działa (PID $(cat "$PIDFILE")): http://127.0.0.1:$PORT"
-        [[ "$host" == "0.0.0.0" ]] && ok "Z telefonu: http://$(hostname -I | awk '{print $1}'):$PORT"
         open_browser
     else
         warn "Serwer nie odpowiada. Log:"
@@ -468,7 +465,7 @@ case "$cmd" in
         tail -n 50 -f "$LOGFILE"
         ;;
     -h|--help|help)
-        sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
         ;;
     *)
         die "nieznana komenda: $cmd (zobacz ./wot.sh help)"

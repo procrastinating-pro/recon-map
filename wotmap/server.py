@@ -1,5 +1,5 @@
 """Lokalny serwer HTTP (tylko biblioteka standardowa). Otwórz http://127.0.0.1:8765
-w przeglądarce na drugim monitorze albo na telefonie w tej samej sieci."""
+w przeglądarce na drugim monitorze. Słucha tylko na 127.0.0.1."""
 
 from __future__ import annotations
 
@@ -368,14 +368,14 @@ def make_handler(app: App):
     return Handler
 
 
-def serve(cfg: Config, host: str = "127.0.0.1", on_ready=None) -> None:
+def serve(cfg: Config, on_ready=None) -> None:
     app = App(cfg)
-    httpd = ThreadingHTTPServer((host, cfg.port), make_handler(app))
+    httpd = ThreadingHTTPServer(("127.0.0.1", cfg.port), make_handler(app))
     app.watcher.start()
     app.updater.start()  # auto-update po bitwie (gdy jest game_dir) + przeładowanie po imporcie
     live = (f"{cfg.game_dir}/game.log + replays/temp.wotreplay" if cfg.game_dir
             else "wyłączone (ustaw game_dir w config.toml)")
-    print(f"Serwer: http://{host}:{cfg.port}\nWykrywanie bitwy: {live}", flush=True)
+    print(f"Serwer: http://127.0.0.1:{cfg.port}\nWykrywanie bitwy: {live}", flush=True)
     if cfg.live_replays_dir:
         print("Auto-update heatmap po każdej bitwie: włączony", flush=True)
     if on_ready:

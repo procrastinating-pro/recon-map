@@ -105,7 +105,7 @@ def _running(port: int) -> bool:
 
 
 def start(config: Path | None = None, game_dir: Path | None = None, port: int | None = None,
-          lan: bool = False, browser: bool = True) -> int:
+          browser: bool = True) -> int:
     cfg = ensure_config(config, game_dir)
     if port:
         cfg.port = port
@@ -123,7 +123,7 @@ def start(config: Path | None = None, game_dir: Path | None = None, port: int | 
     from .server import serve
     print("Aby zakończyć, zamknij to okno albo naciśnij Ctrl+C.")
     try:
-        serve(cfg, "0.0.0.0" if lan else "127.0.0.1", on_ready=show)
+        serve(cfg, on_ready=show)
     except OSError as exc:
         raise StartError(f"Nie można uruchomić serwera na porcie {cfg.port}: {exc}\n"
                          f"Inny port: --port albo port w config.toml") from exc
