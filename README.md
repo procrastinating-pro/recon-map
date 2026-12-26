@@ -8,7 +8,7 @@ na tej mapie podpowiedzi są już o nią mądrzejsze. Bez klikania i bez wysyła
 
 **Każda bitwa, wygrana czy przegrana, uczy Twoją mapę.**
 
-Zobaczysz ją w przeglądarce, na drugim monitorze albo telefonie. Sama wykrywa trwającą bitwę (mapę, spawn
+Zobaczysz ją w przeglądarce, na drugim monitorze. Sama wykrywa trwającą bitwę (mapę, spawn
 i Twój czołg) i pokazuje pozycje dla Twojej klasy: LT, MT, HT, TD albo SPG.
 
 ### ⬇️ Pobierz
@@ -33,7 +33,7 @@ Linki otwierają najnowsze wydanie; plik wybierz z listy „Assets”. Szczegó�
 ## Co z tego masz jako gracz
 
 Ładuje się bitwa, a Ty zastanawiasz się, gdzie jechać? Recon Map sam rozpoznaje mapę, Twój czołg
-i spawn, i pokazuje na drugim monitorze albo telefonie, co na tej mapie działało we wcześniejszych bitwach.
+i spawn, i pokazuje na drugim monitorze, co na tej mapie działało we wcześniejszych bitwach.
 
 - **Dokąd jechać:** do trzech najlepszych pozycji dla Twojej klasy.
 - **Czy zdążysz:** Twój typowy czas dojazdu i najwcześniejszy typowy czas wroga.
@@ -318,7 +318,6 @@ podpada pod zakazane mody.
 ./wot.sh            # przygotowuje wszystko, uruchamia serwer w tle i otwiera przeglądarkę
 ./wot.sh update     # po patchu gry / co jakiś czas: zależności, kod, mapy, heatmapy
 ./wot.sh stop | restart | status | logs
-./wot.sh start --lan   # podgląd z telefonu w sieci lokalnej
 ./wot.sh import ~/Pobrane/replaye   # replaye innych graczy (pliki, foldery, .zip)
 ./wot.sh autostart on  # serwer startuje razem z grą i wyłącza się po jej zamknięciu
 ```
@@ -392,7 +391,6 @@ i otwiera przeglądarkę. Jeśli nie znajdzie gry, zapyta o katalog. Zamknięcie
   Odinstalowanie ich nie usuwa.
 - Import: `recon-map import <pliki lub foldery>`, na Windowsie
   `%LOCALAPPDATA%\Programs\recon-map\recon-map.cmd import <pliki lub foldery>`.
-- Telefon w sieci lokalnej: `recon-map start --lan`.
 - Instalator Windows nie jest podpisany cyfrowo, więc SmartScreen może ostrzec:
   „Więcej informacji” → „Uruchom mimo to”.
 - Autostart razem z grą jest na razie tylko w `wot.sh`.
@@ -422,7 +420,6 @@ W grze: **Ustawienia → Ogólne → Nagrywanie replayów: „Wszystkie”** (pr
 .venv/bin/python -m wotmap build            # od zera: archiwum + importy + replays_dirs
 .venv/bin/python -m wotmap import ~/replaye_z_netu
 .venv/bin/python -m wotmap serve            # http://127.0.0.1:8765
-.venv/bin/python -m wotmap serve --host 0.0.0.0   # podgląd z telefonu w LAN
 ```
 
 Podgląd bez gry (mapa „Demo”, dane losowe, http://127.0.0.1:8766):
