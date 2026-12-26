@@ -11,6 +11,11 @@ na tej mapie podpowiedzi są już o nią mądrzejsze. Bez klikania i bez wysyła
 Zobaczysz ją w przeglądarce, na drugim monitorze. Sama wykrywa trwającą bitwę (mapę, spawn
 i Twój czołg) i pokazuje pozycje dla Twojej klasy: LT, MT, HT, TD albo SPG.
 
+💬 **Masz problem albo pomysł? Rozwijajmy Recon Map razem!** Napisz w
+[Dyskusjach na GitHubie](https://github.com/procrastinating-pro/recon-map/discussions): co nie działa, czego brakuje
+i co sprawdza się w Twoich bitwach. Przy problemie podaj system, wersję programu i komunikat błędu.
+Chętnie przyjmę też poprawki w kodzie.
+
 ### ⬇️ Pobierz
 
 | System | Instalator | Jak zainstalować |
