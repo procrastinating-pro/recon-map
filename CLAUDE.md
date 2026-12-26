@@ -10,7 +10,7 @@ Code comments, docstrings, CLI/log output, UI text, README and commit messages a
 
 Update this section when something here changes; check `git log` and the releases page if it looks old.
 
-- **Where we stopped (2026-12-26):** everything is pushed to `main` (`96da554`, CI green) and nothing is half-done. Next steps, none approved yet:
+- **Where we stopped (2026-12-26):** everything is pushed to `main` (last code change `96da554`, CI green) and nothing is half-done. Next steps, none approved yet:
   1. Release 0.4.1 (one-screen layout + obstacle fix). Asked, the owner has not said yes: bump `pyproject.toml`, write `dist/opis-0.4.1/nowosci-0.4.1.md`, push, wait for green CI, then push tag `v0.4.1`.
   2. Clear obstacles along driven paths (see the obstacle fix below). Offered as separate work.
   3. Installer copies without the version in the file name, so README links can download directly. Offered.
@@ -35,15 +35,17 @@ Update this section when something here changes; check `git log` and the release
 ```bash
 python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e '.[dev]'
 
-.venv/bin/python -m pytest -q                                   # all tests (~1 s, no game needed)
+.venv/bin/python -m pytest -q                                   # all tests (a few seconds, no game needed)
 .venv/bin/python -m pytest -q tests/test_all.py::test_header    # single test
 
 .venv/bin/python -m wotmap serve                    # server in foreground, http://127.0.0.1:8765
 .venv/bin/python -m wotmap inspect X.wotreplay      # packet types and position count in a replay
 .venv/bin/python -m wotmap {locate,extract,build,import}
-./wot.sh [start|stop|restart|status|logs|update [--force]|import <paths>]  # end-user launcher: `start` refreshes data and runs the server in background; `restart` does NOT refresh, so use `start` after an EXTRACT_VERSION/FORMAT bump
+./wot.sh [start|stop|restart|status|logs|update [--force]|import <paths>]  # end-user launcher: `start` refreshes data and runs the server in background; see below for start vs restart
 ./wot.sh autostart [on|off|status]                  # systemd user service that follows the game process (Linux only)
 ```
+
+`start` and `restart` are not interchangeable. `start` refreshes data, but leaves an already running server alone (still on the old Python code) unless the data changed. `restart` loads new Python code, but does not refresh data. So use `restart` after a Python or `config.toml` change and `start` after an `EXTRACT_VERSION`/`FORMAT` bump; changes in `wotmap/web/` only need a page reload.
 
 No linter is configured. GitHub Actions runs the tests on Ubuntu and Windows with Python 3.11–3.13, on every push to `main` and on pull requests (`.github/workflows/tests.yml`). `./wot.sh update` also runs `git pull` when there are no local changes to tracked files.
 
@@ -52,7 +54,7 @@ No linter is configured. GitHub Actions runs the tests on Ubuntu and Windows wit
 ## Packaging
 
 - `packaging/build_deb.sh` and `packaging/build_windows.sh` (NSIS plus embedded Python; builds on Linux) write to `dist/`. Pushing a `v<version>` tag that matches `pyproject.toml` runs `.github/workflows/installers.yml`, which builds, smoke-tests on both systems and publishes a release.
-- Installed copies run `wotmap start` (`launcher.py`), the cross-platform counterpart of `wot.sh start`; keep the refresh logic of the two in step.
+- Installed copies run `wotmap start` (`launcher.py`), the cross-platform counterpart of `wot.sh start`; keep the refresh logic of the two in step. They currently differ in one way: with new replays `wot.sh` does a full rebuild, while `launcher.refresh` appends only the new battles (through `AutoUpdater.check`).
 - `config.BASE_DIR` is the checkout when `pyproject.toml` sits next to the package, otherwise a per-user directory. Never write next to the code.
 - The code must run on Windows: pass `encoding="utf-8"` for text files, use `oscompat` for locking and replacing files, and open game files with `oscompat.open_shared` so the game can still delete `temp.wotreplay`.
 - Both build scripts copy only `wotmap/*.py` and `wotmap/web/`. A new subpackage or data file elsewhere has to be added to both.
@@ -87,7 +89,7 @@ The server runs two daemon threads:
 - `grid`, `phase_*`, `stationary_*` and `dead_weight` from `config.toml` are baked into the heatmaps at build time, and changing them does not trigger a rebuild; run `wotmap build`. `damage_share` is applied per request, but the server reads the config only at startup.
 - The order of `classes.CLASSES` is the index into heatmap arrays; changing it requires a rebuild. The frontend and parts of `server.py` hardcode SPG as `4`.
 - In a weighted `MapGrid`, `data` and `arrive` are scaled, while `counts`, `arrive_n` and `battles` stay true counts. Use `arrive_cells`, `raw_totals` and `counts_eff` for thresholds and displayed totals.
-- `data/replays_archive/` and `data/replays_import/` are the source every full rebuild reads, and often the only copy (the game may keep just the last battle). Never delete them; heatmaps and extracted files can be regenerated. A full build also removes heatmaps of maps that no longer have any replay.
+- `data/replays_archive/` and `data/replays_import/` (plus any `replays_dirs` from `config.toml`) are the source every full rebuild reads, and often the only copy (the game may keep just the last battle). Never delete them; heatmaps and extracted files can be regenerated. A full build also removes heatmaps of maps that no longer have any replay.
 - `build(append=True)` does not deduplicate. Uniqueness comes from naming replay copies `<md5[:16]>.wotreplay`, implemented separately in `wot.sh`, `autoupdate.py` and `importer.py`; keep them consistent.
 - `data/.build.lock` (flock, inside `build`) serializes builds across processes, and heatmap files are replaced atomically because the server may be reading them.
 - Teams are 1/2 in replays, the API and `meta.json`, but 0/1 as array indices. Row 0 is north. Coordinates are `(x, z)` in metres, with `y` as height.
