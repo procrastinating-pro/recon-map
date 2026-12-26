@@ -10,15 +10,15 @@ Code comments, docstrings, CLI/log output, UI text, README and commit messages a
 
 Update this section when something here changes; check `git log` and the releases page if it looks old.
 
-- **Where we stopped (2026-12-26):** everything is pushed to `main` (last code change `96da554`, CI green) and nothing is half-done. Next steps, none approved yet:
+- **Where we stopped (2026-12-26):** everything is pushed to `main` (last code change: the per-shell matchup tables) and nothing is half-done. Next steps, none approved yet:
   1. Release 0.4.1 (one-screen layout, obstacle fix, matrix changes). Asked, the owner has not said yes: bump `pyproject.toml`, write `dist/opis-0.4.1/nowosci-0.4.1.md`, push, wait for green CI, then push tag `v0.4.1`.
   2. Clear obstacles along driven paths (see the obstacle fix below). Offered as separate work.
   3. Installer copies without the version in the file name, so README links can download directly. Offered.
-  4. The owner has to run `./wot.sh start` between battles (not `restart`) to get the new building data, and then check in a real battle: the commander view, the one-screen layout and the field of view in cities.
+  4. The new building data is already extracted locally (`data/.extract_version` is 5). The owner still has to check in a real battle: the commander view, the one-screen layout and the field of view in cities.
 - **Released:** 0.4.0 (`.deb` and Windows installer), which adds the commander view below. 0.3.2 added the number of battles behind each of P1–P3 (`BattleStore.battles_at`, a true count without weights). 0.3.1 brought a clearer artillery "shell does not reach" overlay (grey, striped, outlined; enemy-artillery cover drawn as an outline only). 0.3.0 brought the command-post look, weighting of the player's class by each vehicle's own tier (`FORMAT` 5), vehicle name and tier in the battle banner.
 - **Commander view (0.4.0)** for artillery (`command.py`, `web/command.js`, `/api/command`): spots D1, D2… for allies grouped by class and role, for the first clash only (phase `early`, own half of the map; the owner asked for this explicitly). Built at the owner's request as an exception to the decision below. Checked in headless Firefox with simulated battles; the owner has not confirmed it in a real one.
 - **Unreleased (after 0.4.0):** one-screen layout (`web/layout.js`). Fits 1920×1080 and 2560×1440 at 100% scaling; smaller windows shrink the side panels, below about 1250 px the page scrolls.
-- **Unreleased matchup matrix changes:** every shell of both sides at once (no shell selector), side panels hidden in the matrix view (owner's request), and the vehicle list skips same-named game variants (`_IGR`, `_StoryMode…`, `_NewOnBoarding`) in favour of the normal tank.
+- **Unreleased matchup matrix changes:** one table per shell slot, stacked, your n-th shell and the enemy's n-th (no shell selector; the owner asked for separate tables), side panels hidden in the matrix view (owner's request), and the vehicle list skips same-named game variants (`_IGR`, `_StoryMode…`, `_NewOnBoarding`) in favour of the normal tank.
 - **Unreleased obstacle fix** (`EXTRACT_VERSION` 5): 1 m obstacle grid, no hanging or hollow models, `Terrain.free_spot` moves an origin out of a building. Check for changes here: share of real hits (shooter and victim positions from replays) with a clear line of sight, 57% → 60% over 9939 hits, Berlin 27 → 39%, Ensk 20 → 33%. Dense cities are still too closed; clearing obstacles where tanks have driven raised Ensk to about 52% and Berlin to 48% in an experiment, but needs the driven paths stored by `build`.
 - **Measured on 114 battles, so do not build features that assume otherwise:** small groups (1–2 tanks) do not clearly die earlier than larger ones; terrain alone does not predict damage dealt minus taken on unseen maps; spots good in other battles on the same map help only weakly. Artillery often dies about a minute after one of its 3 nearest allies. Sniper TDs hit from farther and stand in less cover than assault TDs. Wheeled LTs spot as many enemies as tracked ones but get less assisted damage.
 - **Decision: no new map features for now, collect data first.** The local data has about 150 replays on 43 maps (only a handful per map); maps become useful from about 30 battles each. Importing other players' replays is the fastest way there.
@@ -47,6 +47,8 @@ python3 -m venv --system-site-packages .venv && .venv/bin/pip install -e '.[dev]
 ```
 
 `start` and `restart` are not interchangeable. `start` refreshes data, but leaves an already running server alone (still on the old Python code) unless the data changed. `restart` loads new Python code, but does not refresh data. So use `restart` after a Python or `config.toml` change and `start` after an `EXTRACT_VERSION`/`FORMAT` bump; changes in `wotmap/web/` only need a page reload.
+
+`config.toml` is git-ignored and optional; `config.example.toml` is the tracked template, so document new user-facing keys there.
 
 No linter is configured. GitHub Actions runs the tests on Ubuntu and Windows with Python 3.11–3.13, on every push to `main` and on pull requests (`.github/workflows/tests.yml`). `./wot.sh update` also runs `git pull` when there are no local changes to tracked files.
 

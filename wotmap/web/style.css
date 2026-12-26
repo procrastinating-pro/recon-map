@@ -176,14 +176,15 @@ label.inline input[type=range] { width: 120px; }
 label.inline b { font-family: var(--mono); color: var(--text); }
 .mscroll { overflow-x: auto; }
 .matrix table { border-collapse: collapse; width: 100%; font: 11px/1.3 var(--mono); font-variant-numeric: tabular-nums; }
-.matrix th, .matrix td { padding: 4px 2px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap; }
+.matrix th, .matrix td { padding: 2px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap; }
 .matrix th { color: var(--muted); font: 600 11px/1.3 var(--label); }
 .matrix th.grp { border-bottom-color: var(--line-hi); color: var(--text); }
 .matrix .grp { border-left: 1px solid var(--line-hi); }
 .matrix td.shell { text-align: left; padding-left: 8px; color: var(--muted); }
 .matrix td.shell b { display: inline-block; min-width: 3.2em; color: var(--text); }
-.matrix .sh { height: 20px; line-height: 20px; }
-.matrix .sh .pen { padding: 0 3px; line-height: 18px; }
+.matrix table + table { margin-top: 14px; }
+.matrix th.mshell { text-align: left; font-size: 13px; color: var(--accent); }
+.matrix td .pen { padding: 0 3px; }
 .matrix tbody tr:hover { background: rgba(148,160,140,.07); }
 .matrix td.name { text-align: left; font-family: system-ui, sans-serif; }
 .matrix td.name small { color: var(--muted); }

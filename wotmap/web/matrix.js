@@ -14,16 +14,6 @@ function penAt(shell, d) {
   return p100 + ((p500 - p100) * (d - 100)) / 400;
 }
 
-// Wszystkie pociski pojazdu; [null], gdy ich nie znamy (wtedy jeden wiersz z kreskami).
-function shellsOf(v) {
-  return v && v.shells && v.shells.length ? v.shells : [null];
-}
-
-// Komórka z jednym wierszem na pocisk; kolejność ta sama w całej grupie kolumn.
-function perShell(shells, line) {
-  return shells.map((s) => `<div class="sh">${line(s)}</div>`).join("");
-}
-
 function shellLabel(shell, d) {
   if (!shell) return "—";
   const info = [shell.caliber && `kaliber ${shell.caliber} mm`, shell.damage && `obrażenia ${shell.damage}`].filter(Boolean).join(", ");
@@ -44,7 +34,7 @@ function dpmCell(value, other, mine) {
 
 // Ocena: ok = pewne, mid = zależy od kąta, no = nie przebije.
 function penCell(shell, pen, armor) {
-  if (armor === null || armor === undefined) return `<span class="pen">—</span>`;
+  if (!shell || armor === null || armor === undefined) return `<span class="pen">—</span>`;
   if (armor <= 0) return `<span class="pen ok">0 mm</span>`;
   const ovm = shell && shell.caliber && shell.kind !== "HE" && shell.caliber > 3 * armor;
   const ratio = pen / armor;
@@ -98,19 +88,23 @@ function renderMatrix() {
     (typeof liveRoster === "function" && liveRoster() && liveRoster().team ? " · przeciwnicy z bieżącej bitwy" : "") +
     (eng ? ` · typowy dystans trafień Twojej klasy na tej mapie: ${eng.median} m (${eng.p25}–${eng.p75}, n=${eng.n})` : "");
 
-  const myShells = shellsOf(me);
+  const myShells = me.shells;
   const bonus = +$("viewBonus").value;
   const myView = me.view ? me.view * (1 + bonus) : null;
   const { extra, auto, battle } = mxEnemies(me);
 
-  const rows = [...extra, ...auto].map((key) => {
+  const enemies = [...extra, ...auto];
+  // jedna tabela na pocisk: Twój n-ty pocisk przeciw nim i ich n-ty pocisk przeciw Tobie
+  const slots = Math.max(1, myShells.length, ...enemies.map((k) => (st.specs[k].shells || []).length));
+  const row = (key, n) => {
     const e = st.specs[key];
     const ea = e.armor || {}, ma = me.armor || {};
     const hull = ea.hull || [], tur = ea.turret;
-    const eShells = shellsOf(e);
+    const eShells = e.shells || [];
+    const mine = myShells[n], theirs = eShells[n];
     const mh = ma.hull || [], mt = ma.turret;
-    const my = (armor) => perShell(myShells, (s) => penCell(s, penAt(s, d), armor));
-    const his = (armor) => perShell(eShells, (s) => penCell(s, penAt(s, d), armor));
+    const my = (armor) => penCell(mine, penAt(mine, d), armor);
+    const his = (armor) => penCell(theirs, penAt(theirs, d), armor);
     const myDpm = dpm(me, myShells[0]), eDpm = dpm(e, eShells[0]);
     const iSee = detectAt(myView, e.camo && e.camo[0]);
     const heSees = detectAt(e.view ? e.view * (1 + bonus) : null, me.camo && me.camo[0]);
@@ -120,36 +114,35 @@ function renderMatrix() {
       <td class="name">${extra.includes(key) ? `<button class="x" data-del="${key}" title="usuń">×</button>` : ""}
         ${esc(e.name)} <small>${TIERS[e.level] || ""} ${cls ? cls.short : ""} · ${battle ? `w bitwie ${battle[key] || 0}×` : `${st.seen[key] || 0}×`}</small></td>
       <td>${e.hp || "—"}</td>
-      <td class="shell grp">${perShell(myShells, (s) => shellLabel(s, d))}</td>
-      <td>${my(hull[0])}</td>
+      <td class="grp">${my(hull[0])}</td>
       <td>${my(tur ? tur[0] : null)}</td>
       <td>${my(hull[1])}</td>
       <td>${my(hull[2])}</td>
-      <td>${perShell(myShells, (s) => shotsToKill(s, e.hp))}</td>
-      <td>${perShell(myShells, (s) => dpmCell(dpm(me, s), eDpm, true))}</td>
-      <td class="shell grp">${perShell(eShells, (s) => shellLabel(s, d))}</td>
+      <td>${shotsToKill(mine, e.hp)}</td>
+      <td>${dpmCell(dpm(me, mine), eDpm, true)}</td>
+      <td class="shell grp">${shellLabel(theirs, d)}</td>
       <td>${his(mh[0])}</td>
       <td>${his(mt ? mt[0] : null)}</td>
       <td>${his(mh[1])}</td>
-      <td>${perShell(eShells, (s) => shotsToKill(s, me.hp))}</td>
-      <td>${perShell(eShells, (s) => dpmCell(dpm(e, s), myDpm, false))}</td>
+      <td>${shotsToKill(theirs, me.hp)}</td>
+      <td>${dpmCell(dpm(e, theirs), myDpm, false)}</td>
       <td class="grp"><span class="pen ${seeCls}" title="Ty wykrywasz jego / on wykrywa Ciebie (na postoju, bez krzaków)">${iSee || "—"} / ${heSees || "—"} m</span></td>
     </tr>`;
-  });
+  };
 
-  $("mxTable").innerHTML = `
+  $("mxTables").innerHTML = Array.from({ length: slots }, (_, n) => `<table>
     <thead>
-      <tr><th></th><th></th>
-        <th class="grp" colspan="7">Ty → on</th><th class="grp" colspan="6">On → Ty</th><th class="grp"></th></tr>
+      <tr><th class="mshell" colspan="2">Pocisk ${n + 1}: ${shellLabel(myShells[n], d)}</th>
+        <th class="grp" colspan="6">Ty → on</th><th class="grp" colspan="6">On → Ty</th><th class="grp"></th></tr>
       <tr><th style="text-align:left">Przeciwnik</th><th>HP</th>
-        <th class="grp">pocisk</th><th>kadłub P</th><th>wieża P</th><th>bok</th><th>tył</th>
+        <th class="grp">kadłub P</th><th>wieża P</th><th>bok</th><th>tył</th>
         <th title="trafień, by zniszczyć">strzały</th><th title="obrażenia na minutę">DPM</th>
         <th class="grp">pocisk</th><th>Twój kadłub</th><th>Twoja wieża</th><th>Twój bok</th>
         <th title="trafień, by zniszczyć">strzały</th><th title="obrażenia na minutę">DPM</th>
         <th class="grp" title="Ty wykrywasz jego / on wykrywa Ciebie">wykrycie</th></tr>
     </thead>
-    <tbody>${rows.join("") || `<tr><td colspan="16">Brak danych o przeciwnikach – dodaj ich polem „Dodaj”.</td></tr>`}</tbody>`;
-  $("mxTable").querySelectorAll("button[data-del]").forEach((b) => b.addEventListener("click", () => {
+    <tbody>${enemies.map((key) => row(key, n)).join("") || `<tr><td colspan="15">Brak danych o przeciwnikach – dodaj ich polem „Dodaj”.</td></tr>`}</tbody></table>`).join("");
+  $("mxTables").querySelectorAll("button[data-del]").forEach((b) => b.addEventListener("click", () => {
     const list = JSON.parse(localStorage.getItem("mxExtra") || "[]").filter((k) => k !== b.dataset.del);
     localStorage.setItem("mxExtra", JSON.stringify(list));
     renderMatrix();

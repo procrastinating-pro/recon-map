@@ -218,16 +218,17 @@ Pod kursorem widać czasy per klasa, np. „wróg najwcześniej: LT 0:25 · MT 0
 ## Macierz starć
 
 Przycisk **Macierz starć** w górnym pasku pokazuje zamiast mapy, dla wybranego pojazdu, porównanie z najczęstszymi przeciwnikami z Twoich replayów
-(±2 poziomy). Przeciwników można dopisać ręcznie. Kolumny:
+(±2 poziomy). Przeciwników można dopisać ręcznie. Każdy pocisk ma osobną tabelę: w pierwszej jest podstawowy
+pocisk Twój i przeciwnika, w drugiej drugi, w trzeciej trzeci (zwykle HE). Kolumny:
 
 - **Ty → on**: Twoje przebicie na wybranym dystansie przeciw nominalnemu pancerzowi kadłuba
-  (przód, bok, tył) i wieży, osobny wiersz dla każdego Twojego pocisku. Kolory: zielony ≥ 1,8×, żółty 1,1–1,8× (zależy od kąta),
+  (przód, bok, tył) i wieży. Kolory: zielony ≥ 1,8×, żółty 1,1–1,8× (zależy od kąta),
   czerwony < 1,1×. **OVM** oznacza przebicie kalibrem (kaliber > 3× grubość płyty).
-- **On → Ty**: to samo dla każdego jego pocisku przeciw Twojemu pancerzowi.
-- **Strzały**: ile trafień z przebiciem potrzeba do zniszczenia, dla każdego pocisku.
+- **On → Ty**: to samo dla jego pocisku przeciw Twojemu pancerzowi.
+- **Strzały**: ile trafień z przebiciem potrzeba do zniszczenia.
 - **Wykrycie**: z jakiej odległości Ty widzisz jego, a on Ciebie, obaj na postoju:
   `zasięg − (zasięg − 50) · kamuflaż`, bez krzaków.
-- **DPM**: obrażenia na minutę każdego pocisku, przy założeniu przebicia (HE bez przebicia zadaje dużo mniej).
+- **DPM**: obrażenia na minutę danym pociskiem, przy założeniu przebicia (HE bez przebicia zadaje dużo mniej).
   Kolor: porównanie z podstawowym pociskiem drugiej strony.
 
 W tym widoku panele mapy są schowane. Pojazd i bonus do widzenia ustawia się w widoku mapy.
