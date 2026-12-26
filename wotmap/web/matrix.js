@@ -14,9 +14,32 @@ function penAt(shell, d) {
   return p100 + ((p500 - p100) * (d - 100)) / 400;
 }
 
-function pickShell(v, idx) {
-  const shells = (v && v.shells) || [];
-  return shells[Math.min(idx, shells.length - 1)] || null;
+// Wszystkie pociski pojazdu; [null], gdy ich nie znamy (wtedy jeden wiersz z kreskami).
+function shellsOf(v) {
+  return v && v.shells && v.shells.length ? v.shells : [null];
+}
+
+// Komórka z jednym wierszem na pocisk; kolejność ta sama w całej grupie kolumn.
+function perShell(shells, line) {
+  return shells.map((s) => `<div class="sh">${line(s)}</div>`).join("");
+}
+
+function shellLabel(shell, d) {
+  if (!shell) return "—";
+  const info = [shell.caliber && `kaliber ${shell.caliber} mm`, shell.damage && `obrażenia ${shell.damage}`].filter(Boolean).join(", ");
+  return `<span title="${info}"><b>${esc(shell.kind)}</b> ${Math.round(penAt(shell, d))} mm</span>`;
+}
+
+function shotsToKill(shell, hp) {
+  return shell && shell.damage && hp ? Math.ceil(hp / shell.damage) : "—";
+}
+
+// DPM pocisku na tle podstawowego pocisku drugiej strony; kolor zawsze z Twojego punktu widzenia.
+function dpmCell(value, other, mine) {
+  if (!value) return "—";
+  const [a, b] = mine ? [value, other] : [other, value];
+  const cls = !other ? "" : a > b * 1.15 ? "ok" : a * 1.15 < b ? "no" : "mid";
+  return `<span class="pen ${cls}">${value}</span>`;
 }
 
 // Ocena: ok = pewne, mid = zależy od kąta, no = nie przebije.
@@ -75,9 +98,7 @@ function renderMatrix() {
     (typeof liveRoster === "function" && liveRoster() && liveRoster().team ? " · przeciwnicy z bieżącej bitwy" : "") +
     (eng ? ` · typowy dystans trafień Twojej klasy na tej mapie: ${eng.median} m (${eng.p25}–${eng.p75}, n=${eng.n})` : "");
 
-  const idx = +$("mxShell").value;
-  const myShell = pickShell(me, idx);
-  const myPen = penAt(myShell, d);
+  const myShells = shellsOf(me);
   const bonus = +$("viewBonus").value;
   const myView = me.view ? me.view * (1 + bonus) : null;
   const { extra, auto, battle } = mxEnemies(me);
@@ -86,44 +107,48 @@ function renderMatrix() {
     const e = st.specs[key];
     const ea = e.armor || {}, ma = me.armor || {};
     const hull = ea.hull || [], tur = ea.turret;
-    const eShell = pickShell(e, 0);
-    const ePen = penAt(eShell, d);
+    const eShells = shellsOf(e);
     const mh = ma.hull || [], mt = ma.turret;
-    const shots = myShell && myShell.damage && e.hp ? Math.ceil(e.hp / myShell.damage) : "—";
-    const eShots = eShell && eShell.damage && me.hp ? Math.ceil(me.hp / eShell.damage) : "—";
-    const myDpm = dpm(me, myShell), eDpm = dpm(e, eShell);
+    const my = (armor) => perShell(myShells, (s) => penCell(s, penAt(s, d), armor));
+    const his = (armor) => perShell(eShells, (s) => penCell(s, penAt(s, d), armor));
+    const myDpm = dpm(me, myShells[0]), eDpm = dpm(e, eShells[0]);
     const iSee = detectAt(myView, e.camo && e.camo[0]);
     const heSees = detectAt(e.view ? e.view * (1 + bonus) : null, me.camo && me.camo[0]);
     const seeCls = iSee && heSees ? (iSee > heSees + 15 ? "ok" : iSee + 15 < heSees ? "no" : "mid") : "";
-    const dpmCls = myDpm && eDpm ? (myDpm > eDpm * 1.15 ? "ok" : myDpm * 1.15 < eDpm ? "no" : "mid") : "";
     const cls = st.meta.classes[e.class];
     return `<tr>
       <td class="name">${extra.includes(key) ? `<button class="x" data-del="${key}" title="usuń">×</button>` : ""}
         ${esc(e.name)} <small>${TIERS[e.level] || ""} ${cls ? cls.short : ""} · ${battle ? `w bitwie ${battle[key] || 0}×` : `${st.seen[key] || 0}×`}</small></td>
       <td>${e.hp || "—"}</td>
-      <td>${penCell(myShell, myPen, hull[0])}</td>
-      <td>${penCell(myShell, myPen, tur ? tur[0] : null)}</td>
-      <td>${penCell(myShell, myPen, hull[1])}</td>
-      <td>${penCell(myShell, myPen, hull[2])}</td>
-      <td title="strzałów, by zniszczyć (ty → on / on → ty)">${shots} / ${eShots}</td>
-      <td>${penCell(eShell, ePen, mh[0])}</td>
-      <td>${penCell(eShell, ePen, mt ? mt[0] : null)}</td>
-      <td>${penCell(eShell, ePen, mh[1])}</td>
-      <td><span class="pen ${seeCls}" title="Ty wykrywasz jego / on wykrywa Ciebie (na postoju, bez krzaków)">${iSee || "—"} / ${heSees || "—"} m</span></td>
-      <td><span class="pen ${dpmCls}" title="obrażenia na minutę: Ty / on">${myDpm || "—"} / ${eDpm || "—"}</span></td>
+      <td class="shell grp">${perShell(myShells, (s) => shellLabel(s, d))}</td>
+      <td>${my(hull[0])}</td>
+      <td>${my(tur ? tur[0] : null)}</td>
+      <td>${my(hull[1])}</td>
+      <td>${my(hull[2])}</td>
+      <td>${perShell(myShells, (s) => shotsToKill(s, e.hp))}</td>
+      <td>${perShell(myShells, (s) => dpmCell(dpm(me, s), eDpm, true))}</td>
+      <td class="shell grp">${perShell(eShells, (s) => shellLabel(s, d))}</td>
+      <td>${his(mh[0])}</td>
+      <td>${his(mt ? mt[0] : null)}</td>
+      <td>${his(mh[1])}</td>
+      <td>${perShell(eShells, (s) => shotsToKill(s, me.hp))}</td>
+      <td>${perShell(eShells, (s) => dpmCell(dpm(e, s), myDpm, false))}</td>
+      <td class="grp"><span class="pen ${seeCls}" title="Ty wykrywasz jego / on wykrywa Ciebie (na postoju, bez krzaków)">${iSee || "—"} / ${heSees || "—"} m</span></td>
     </tr>`;
   });
 
   $("mxTable").innerHTML = `
     <thead>
       <tr><th></th><th></th>
-        <th class="grp" colspan="4">Ty → on (${myShell ? myShell.kind : "?"} ${Math.round(myPen)} mm)</th>
-        <th></th><th class="grp" colspan="3">On → Ty</th><th></th><th></th></tr>
+        <th class="grp" colspan="7">Ty → on</th><th class="grp" colspan="6">On → Ty</th><th class="grp"></th></tr>
       <tr><th style="text-align:left">Przeciwnik</th><th>HP</th>
-        <th>kadłub P</th><th>wieża P</th><th>bok</th><th>tył</th><th>strzały</th>
-        <th>Twój kadłub</th><th>Twoja wieża</th><th>Twój bok</th><th>wykrycie</th><th>DPM</th></tr>
+        <th class="grp">pocisk</th><th>kadłub P</th><th>wieża P</th><th>bok</th><th>tył</th>
+        <th title="trafień, by zniszczyć">strzały</th><th title="obrażenia na minutę">DPM</th>
+        <th class="grp">pocisk</th><th>Twój kadłub</th><th>Twoja wieża</th><th>Twój bok</th>
+        <th title="trafień, by zniszczyć">strzały</th><th title="obrażenia na minutę">DPM</th>
+        <th class="grp" title="Ty wykrywasz jego / on wykrywa Ciebie">wykrycie</th></tr>
     </thead>
-    <tbody>${rows.join("") || `<tr><td colspan="12">Brak danych o przeciwnikach – dodaj ich polem „Dodaj”.</td></tr>`}</tbody>`;
+    <tbody>${rows.join("") || `<tr><td colspan="16">Brak danych o przeciwnikach – dodaj ich polem „Dodaj”.</td></tr>`}</tbody>`;
   $("mxTable").querySelectorAll("button[data-del]").forEach((b) => b.addEventListener("click", () => {
     const list = JSON.parse(localStorage.getItem("mxExtra") || "[]").filter((k) => k !== b.dataset.del);
     localStorage.setItem("mxExtra", JSON.stringify(list));
@@ -133,7 +158,6 @@ function renderMatrix() {
 
 function initMatrix() {
   $("mxDist").addEventListener("input", () => { st.mxDistUser = true; renderMatrix(); });
-  $("mxShell").addEventListener("change", renderMatrix);
   $("mxAdd").addEventListener("change", () => {
     const key = findVehicle($("mxAdd").value);
     if (!key) return;

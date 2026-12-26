@@ -108,7 +108,7 @@ async function init() {
   });
 
   const saved = localStorage.getItem("vehicle");
-  if (saved && st.specs[saved]) selectVehicle(saved, false);
+  if (saved && st.specs[saved]) selectVehicle(st.labels.get(vehicleLabel(saved, st.specs[saved])) || saved, false);
   await loadView();
   pollLive();
   setInterval(pollLive, 2000);
@@ -120,11 +120,14 @@ function fillVehicleList() {
   const entries = Object.entries(st.specs).filter(([, v]) => v.name)
     .sort((a, b) => a[1].name.localeCompare(b[1].name, "pl"));
   st.labels.clear();
-  $("vehList").innerHTML = entries.map(([key, v]) => {
-    const label = vehicleLabel(key, v);
-    st.labels.set(label, key);
-    return `<option value="${esc(label)}"></option>`;
-  }).join("");
+  // Gra ma warianty o tej samej nazwie (_IGR, _StoryMode, _NewOnBoarding), często z jednym pociskiem.
+  // Bierzemy ten z replayów, a bez nich o najkrótszym tagu, czyli zwykły czołg.
+  const better = (a, b) => (st.seen[a] || 0) - (st.seen[b] || 0) || b.length - a.length;
+  for (const [key, v] of entries) {
+    const label = vehicleLabel(key, v), old = st.labels.get(label);
+    if (!old || better(key, old) > 0) st.labels.set(label, key);
+  }
+  $("vehList").innerHTML = [...st.labels.keys()].map((label) => `<option value="${esc(label)}"></option>`).join("");
 }
 
 function currentPhase() {
@@ -244,8 +247,8 @@ function findVehicle(text) {
   if (st.labels.has(text)) return st.labels.get(text);
   const t = text.trim().toLowerCase();
   if (!t) return null;
-  const hits = Object.entries(st.specs).filter(([, v]) => (v.name || "").toLowerCase() === t);
-  return hits.length === 1 ? hits[0][0] : null;
+  const hits = [...st.labels.values()].filter((k) => st.specs[k].name.toLowerCase() === t);
+  return hits.length === 1 ? hits[0] : null;
 }
 
 // Pojazd z bitwy albo z listy: ustawia klasę i okręgi zasięgu z parametrów gry.

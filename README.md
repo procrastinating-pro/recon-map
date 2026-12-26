@@ -57,7 +57,7 @@ a w grze włącz nagrywanie replayów „Wszystkie”.
 
 ![Macierz starć: przebicie, liczba strzałów, wykrycie i DPM przeciw każdemu przeciwnikowi](docs/img/macierz-starc.jpg)
 
-*Macierz starć: Twój czołg przeciw każdemu przeciwnikowi z bitwy.*
+*Macierz starć: wszystkie pociski Twojego czołgu i każdego przeciwnika.*
 
 ![Artyleria na Karelii: widok dowódcy, cele, pozycje i miejsca, do których pocisk nie doleci](docs/img/arta.jpg)
 
@@ -221,13 +221,16 @@ Przycisk **Macierz starć** w górnym pasku pokazuje zamiast mapy, dla wybranego
 (±2 poziomy). Przeciwników można dopisać ręcznie. Kolumny:
 
 - **Ty → on**: Twoje przebicie na wybranym dystansie przeciw nominalnemu pancerzowi kadłuba
-  (przód, bok, tył) i wieży. Kolory: zielony ≥ 1,8×, żółty 1,1–1,8× (zależy od kąta),
+  (przód, bok, tył) i wieży, osobny wiersz dla każdego Twojego pocisku. Kolory: zielony ≥ 1,8×, żółty 1,1–1,8× (zależy od kąta),
   czerwony < 1,1×. **OVM** oznacza przebicie kalibrem (kaliber > 3× grubość płyty).
-- **Strzały**: ile trafień potrzeba do zniszczenia (Ty → on / on → Ty).
-- **On → Ty**: jego przebicie przeciw Twojemu pancerzowi.
+- **On → Ty**: to samo dla każdego jego pocisku przeciw Twojemu pancerzowi.
+- **Strzały**: ile trafień z przebiciem potrzeba do zniszczenia, dla każdego pocisku.
 - **Wykrycie**: z jakiej odległości Ty widzisz jego, a on Ciebie, obaj na postoju:
   `zasięg − (zasięg − 50) · kamuflaż`, bez krzaków.
-- **DPM**: obrażenia na minutę obu stron.
+- **DPM**: obrażenia na minutę każdego pocisku, przy założeniu przebicia (HE bez przebicia zadaje dużo mniej).
+  Kolor: porównanie z podstawowym pociskiem drugiej strony.
+
+W tym widoku panele mapy są schowane. Pojazd i bonus do widzenia ustawia się w widoku mapy.
 
 Domyślny dystans to mediana odległości, z których Twoja klasa trafiała na tej mapie (z replayów).
 Pancerz jest **nominalny, bez nachylenia**: realnie, zwłaszcza z przodu, bywa dużo grubszy.
