@@ -6,7 +6,7 @@ World of Tanks position heatmaps per vehicle class, built from replays and shown
 
 Code comments, docstrings and commit messages are in Polish; keep it that way. Everything a user sees is in English (default), Polish and German (owner's request), see "Languages".
 
-## Current state (2026-12-29)
+## Current state (2027-01-02)
 
 Update this section when something here changes; check `git log` and the releases page if it looks old.
 
@@ -19,7 +19,7 @@ Update this section when something here changes; check `git log` and the release
 - **Commander view:** checked in headless Firefox with simulated battles; the owner has not confirmed it in a real one.
 - **Obstacle fix (0.4.1,** `EXTRACT_VERSION` 5**)**: 1 m obstacle grid, no hanging or hollow models, `Terrain.free_spot` moves an origin out of a building. Check for changes here: share of real hits (shooter and victim positions from replays) with a clear line of sight, 57% → 60% over 9939 hits, Berlin 27 → 39%, Ensk 20 → 33%. Dense cities are still too closed; clearing obstacles where tanks have driven raised Ensk to about 52% and Berlin to 48% in an experiment, but needs the driven paths stored by `build`.
 - **Measured on 114 battles, so do not build features that assume otherwise:** small groups (1–2 tanks) do not clearly die earlier than larger ones; terrain alone does not predict damage dealt minus taken on unseen maps; spots good in other battles on the same map help only weakly. Artillery often dies about a minute after one of its 3 nearest allies. Sniper TDs hit from farther and stand in less cover than assault TDs. Wheeled LTs spot as many enemies as tracked ones but get less assisted damage.
-- **Decision: no new map features for now, collect data first** (the commander view was an exception the owner asked for). The local data has about 150 replays on 43 maps (only a handful per map); maps become useful from about 30 battles each. Importing other players' replays is the fastest way there.
+- **Decision: no new map features for now, collect data first** (the commander view was an exception the owner asked for). The local data has 255 battles on 43 maps (3–9 per map), all the owner's own, none imported; maps become useful from about 30 battles each. Importing other players' replays is the fastest way there.
 - **User feedback:** the README invites players to GitHub Discussions (`procrastinating-pro/recon-map`) for problems, ideas and code contributions.
 - **Waiting for more data:** a won/lost filter or extra weight for wins. `won` is already stored per battle but unused, so this is a new weight function, not a format change.
 - **Open:**
@@ -58,7 +58,10 @@ No linter is configured. GitHub Actions runs the tests on Ubuntu and Windows wit
 ## Packaging
 
 - `packaging/build_deb.sh` and `packaging/build_windows.sh` (NSIS plus embedded Python; builds on Linux) write to `dist/`. Pushing a `v<version>` tag that matches `pyproject.toml` runs `.github/workflows/installers.yml`, which builds, smoke-tests on both systems and publishes a release.
-- Installed copies run `wotmap start` (`launcher.py`), the cross-platform counterpart of `wot.sh start`; keep the refresh logic of the two in step. They currently differ in one way: with new replays `wot.sh` does a full rebuild, while `launcher.refresh` appends only the new battles (through `AutoUpdater.check`).
+- Installed copies run `wotmap start` (`launcher.py`), the cross-platform counterpart of `wot.sh start`; keep the refresh logic of the two in step. They currently differ in two ways:
+  - With new replays `wot.sh` does a full rebuild, while `launcher.refresh` appends only the new battles (through `AutoUpdater.check`).
+  - After an extract, `launcher.refresh` writes `data/.game_version` only once the full build is done, so an interrupted start is redone. `wot.sh` writes it right after `extract`, but keeps `data/.rebuild_needed` until a full build succeeds (`wot.sh import` can extract without one).
+- `wot.sh` always uses `<checkout>/data` and ignores `data_dir` from `config.toml`, while the Python code honours it. No test covers `wot.sh`; at least run `bash -n wot.sh` after editing it.
 - `config.BASE_DIR` is the checkout when `pyproject.toml` sits next to the package, otherwise a per-user directory. Never write next to the code.
 - The code must run on Windows: pass `encoding="utf-8"` for text files, use `oscompat` for locking and replacing files, and open game files with `oscompat.open_shared` so the game can still delete `temp.wotreplay`.
 - Both build scripts copy only `wotmap/*.py` and `wotmap/web/`. A new subpackage or data file elsewhere has to be added to both.
@@ -66,7 +69,7 @@ No linter is configured. GitHub Actions runs the tests on Ubuntu and Windows wit
 
 ## Languages
 
-The English text is the key everywhere, and tests fail when a Polish or German entry is missing or has other `{fields}`.
+The English text is the key everywhere, and tests fail when a Polish or German entry is missing or has other `{fields}`. For Python they also fail on unused entries, so delete the `TEXTS` entry together with its last `txt()` call.
 
 - **Python:** `txt("Game: {path}", path=...)` with the `TEXTS` dictionary in `wotmap/i18n.py`. `config.load` sets the language from `language` in `config.toml`; replay-parsing worker processes set it again from `cfg`.
 - **Page:** `T("…")` with `TEXTS` in `web/lang.js`, one entry per line because a test parses it. `index.html` is in English and translated once at start. Labels from the server (`classes.LABELS`, layer labels in `compose.py`) stay English and are translated on the page. The list in the top bar (localStorage) overrides `language`, and changing it reloads the page.
@@ -75,7 +78,7 @@ The English text is the key everywhere, and tests fail when a Polish or German e
 
 ## Hard constraint: game rules
 
-The README's "Zgodność z zasadami gry" section limits what the program may do. It only reads files the game writes itself: no process memory, no client modification, no in-game overlay. From a battle in progress (`temp.wotreplay`) it may use only the map, own team and vehicle, both teams' rosters, and the **player's own** position. `LiveTail` in `replay.py` deliberately discards other vehicles' positions; never add live tracking of others.
+The README's "Compliance with the game rules" section limits what the program may do. It only reads files the game writes itself: no process memory, no client modification, no in-game overlay. From a battle in progress (`temp.wotreplay`) it may use only the map, own team and vehicle, both teams' rosters, and the **player's own** position. `LiveTail` in `replay.py` deliberately discards other vehicles' positions; never add live tracking of others.
 
 The server listens only on 127.0.0.1. Phone/LAN access (`--lan`, `--host`) was removed at the owner's request; do not bring it back.
 
@@ -96,7 +99,7 @@ The server runs two daemon threads:
 
 **Reload signalling:** every build writes `data/.last_build`. `AutoUpdater` watches it, clears the `store`/`grid`/`map_view`/`scouting`/`command` caches and bumps `data_version`, and the page then reloads its view. This is how a terminal `import` reaches a running server without a restart. `extract` likewise writes `data/.extract_version` last, which makes the server reload classes, ids, specs and terrain.
 
-**Frontend** (`wotmap/web/`): plain scripts sharing globals, loaded in the order `lang.js`, `tactical.js`, `matrix.js`, `command.js`, `app.js`, `layout.js`. `layout.js` keeps everything on one screen (shrinks side panels via CSS `zoom`, moves the roster, switches map/matrix); its media query must match the one in `style.css`. The layout fits 1920×1080 and 2560×1440 at 100% scaling; smaller windows shrink the side panels, below about 1250 px the page scrolls. `matrix.js` draws one table per shell slot (your n-th shell against the enemy's n-th), with no shell selector and with the side panels hidden, all at the owner's request. The vehicle list skips same-named game variants (`_IGR`, `_StoryMode…`, `_NewOnBoarding`) in favour of the normal tank. `app.js` holds the `st` state, API calls and drawing. The server only serves top-level asset names matching `[a-z]+\.(js|css)`.
+**Frontend** (`wotmap/web/`): plain scripts sharing globals, loaded in the order `lang.js`, `tactical.js`, `matrix.js`, `command.js`, `app.js`, `layout.js`. `layout.js` keeps everything on one screen (shrinks side panels via CSS `zoom`, moves the roster, switches map/matrix); its media query must match the one in `style.css`. The layout fits 1920×1080 and 2560×1440 at 100% scaling; smaller windows shrink the side panels; at 1250 px wide or less, or narrower than 7:5, the page scrolls instead. `matrix.js` draws one table per shell slot (your n-th shell against the enemy's n-th), with no shell selector and with the side panels hidden, all at the owner's request. The vehicle list skips same-named game variants (`_IGR`, `_StoryMode…`, `_NewOnBoarding`) in favour of the normal tank. `app.js` holds the `st` state, API calls and drawing. The server only serves top-level asset names matching `[a-z]+\.(js|css)`.
 
 ## Invariants
 

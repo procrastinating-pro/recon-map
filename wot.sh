@@ -15,6 +15,7 @@ PIDFILE="$DATA/server.pid"
 LOGFILE="$DATA/server.log"
 STAMP_VERSION="$DATA/.game_version"
 STAMP_BUILD="$DATA/.last_build"
+REBUILD_MARK="$DATA/.rebuild_needed"      # jest = po extract nie było jeszcze udanej pełnej przebudowy
 
 c_info=$'\e[36m'; c_ok=$'\e[32m'; c_warn=$'\e[33m'; c_err=$'\e[31m'; c_off=$'\e[0m'
 info() { printf '%s==>%s %s\n' "$c_info" "$c_off" "$*"; }
@@ -138,8 +139,13 @@ update_gamefiles() {
     fi
     ver_name="${ver:-$(t "unknown version" "nieznana wersja" "unbekannte Version")}"
     info "$(t "Extracting maps and vehicles from the game files ($ver_name)" "Wyciągam mapy i pojazdy z plików gry ($ver_name)" "Lese Karten und Fahrzeuge aus den Spieldateien ($ver_name)")"
-    "$PY" -m wotmap extract
     mkdir -p "$DATA"
+    touch "$REBUILD_MARK"
+    # bez zapisu wersji następny start spróbuje ponownie (set -e tu nie działa: funkcja jest w warunku)
+    if ! "$PY" -m wotmap extract; then
+        warn "$(t "extracting the game data failed – the next start will try again" "wyciąganie danych z gry nie powiodło się – następny start spróbuje ponownie" "Lesen der Spieldaten fehlgeschlagen – der nächste Start versucht es erneut")"
+        return 1
+    fi
     echo "$ver" > "$STAMP_VERSION"
     return 0
 }
@@ -175,6 +181,7 @@ build_heatmaps() {
         info "$(t "The new program version uses more data – full heatmap rebuild" "Nowa wersja programu liczy więcej danych – pełna przebudowa heatmap" "Die neue Programmversion nutzt mehr Daten – Heatmaps werden komplett neu erstellt")"
         force=1
     fi
+    [[ -f "$REBUILD_MARK" ]] && force=1   # nowe dane z gry, a stare bitwy jeszcze nieprzeliczone
     if [[ -z "$force" && -f "$STAMP_BUILD" && "${NEW_REPLAYS:-0}" -eq 0 ]] \
        && [[ -z "$(find "${sources[@]}" -name '*.wotreplay' -newer "$STAMP_BUILD" -print -quit 2>/dev/null)" ]]; then
         ok "$(t "Heatmaps are up to date" "Heatmapy aktualne" "Heatmaps sind aktuell")"
@@ -185,7 +192,12 @@ build_heatmaps() {
         return 1
     fi
     info "$(t "Building heatmaps" "Buduję heatmapy" "Erstelle Heatmaps")"
-    "$PY" -m wotmap build   # archiwum + importy + replays_dirs; zapisuje też $STAMP_BUILD
+    # archiwum + importy + replays_dirs; zapisuje też $STAMP_BUILD
+    if ! "$PY" -m wotmap build; then
+        warn "$(t "building the heatmaps failed" "budowanie heatmap nie powiodło się" "Erstellen der Heatmaps fehlgeschlagen")"
+        return 1
+    fi
+    rm -f "$REBUILD_MARK"
     return 0
 }
 
